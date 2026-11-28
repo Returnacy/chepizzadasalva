@@ -112,6 +112,22 @@ export function clearPendingHandoff(): void {
   writePending(null);
 }
 
+// Where the post-login redirect would have gone, had use-auth not held it back
+// for the pending handoff. HandoffProvider takes it when the handoff ends
+// without leaving the page, so staff and managers still reach their page.
+let deferredAuthRedirect: string | null = null;
+
+export function deferAuthRedirect(path: string): void {
+  deferredAuthRedirect = path;
+}
+
+/** The held-back redirect, at most once. */
+export function takeDeferredAuthRedirect(): string | null {
+  const path = deferredAuthRedirect;
+  deferredAuthRedirect = null;
+  return path;
+}
+
 // --- per-brand card ------------------------------------------------------------
 
 export type HandoffLink = { target: string; label: string; description: string };

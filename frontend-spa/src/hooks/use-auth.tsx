@@ -12,7 +12,7 @@ import { useToast } from "../hooks/use-toast";
 import { getCurrentUser, login, logout, registerUser } from "../lib/legacy-api-adapter";
 import { ClientType } from "../types/client";
 import { analyticsRole, identifyUser } from "../lib/posthog";
-import { hasPendingHandoff } from "../features/handoff/handoff";
+import { deferAuthRedirect, hasPendingHandoff } from "../features/handoff/handoff";
 
 // Helper: determine redirect path based on highest tenant-scoped role
 function getRoleBasedRedirectFor(user: any): string {
@@ -22,12 +22,16 @@ function getRoleBasedRedirectFor(user: any): string {
   return '/';
 }
 
-// The hard redirect that follows login/registration. Skipped while a customer
+// The hard redirect that follows login/registration. Held back while a customer
 // handoff is pending: HandoffProvider takes over as soon as the user is in the
-// cache, and a page load here would cancel its request mid-flight.
+// cache, and a page load here would cancel its request mid-flight. If the
+// handoff then stays on the page, HandoffProvider finishes this redirect.
 function redirectAfterAuth(user: any, delayMs: number) {
-  if (hasPendingHandoff()) return;
   const redirectPath = getRoleBasedRedirectFor(user);
+  if (hasPendingHandoff()) {
+    deferAuthRedirect(redirectPath);
+    return;
+  }
   setTimeout(() => {
     window.location.href = redirectPath;
   }, delayMs);

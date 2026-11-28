@@ -19,10 +19,12 @@ import { HandoffProvider } from './HandoffProvider';
 import {
   captureHandoffFromUrl,
   clearPendingHandoff,
+  deferAuthRedirect,
   getPendingHandoff,
   hasPendingHandoff,
   isValidHandoffTarget,
   resetHandoffInFlight,
+  takeDeferredAuthRedirect,
 } from './handoff';
 
 const TARGET = 'promo-site';
@@ -82,6 +84,7 @@ function storageValues(): string[] {
 
 beforeEach(() => {
   clearPendingHandoff(); // also the in-memory mirror
+  takeDeferredAuthRedirect();
   sessionStorage.clear();
   localStorage.clear();
   localStorage.setItem('accessToken', 'access-1');
@@ -323,5 +326,46 @@ describe('HandoffProvider — failures never trap the user', () => {
     await failWith(reply(404, { error: 'UNKNOWN_HANDOFF_TARGET' }));
     await act(async () => {});
     expect(handoffCalls()).toHaveLength(1);
+  });
+});
+
+describe('HandoffProvider — the post-login redirect use-auth held back', () => {
+  function pendingAfterLogin(redirect: string) {
+    setPending(TARGET, Date.now());
+    deferAuthRedirect(redirect); // what use-auth does on login while a handoff is pending
+    auth.state = { user: USER, isLoading: false };
+  }
+
+  it('a failure finishes it, and the notice with "Riprova" is still there', async () => {
+    pendingAfterLogin('/dashboard');
+    replies['/api/v1/auth/handoff'] = [new TypeError('Failed to fetch')];
+    renderProvider();
+    await waitFor(() => expect(window.location.pathname).toBe('/dashboard'));
+    const notice: any = vi.mocked(toast).mock.calls[0][0];
+    expect(notice.title).toBe('Collegamento non riuscito');
+
+    // Retrying from the role page still works, and does not redirect again.
+    replies['/api/v1/auth/handoff'] = [reply(200, { token: HANDOFF_TOKEN, expiresIn: 60, url: DEST })];
+    await act(async () => notice.action.props.onClick());
+    await waitFor(() => expect(submitted).toHaveLength(1));
+    expect(window.location.pathname).toBe('/dashboard');
+  });
+
+  it('a success leaves it alone: the page is leaving anyway', async () => {
+    pendingAfterLogin('/scan-qr');
+    replies['/api/v1/auth/handoff'] = [reply(200, { token: HANDOFF_TOKEN, expiresIn: 60, url: DEST })];
+    renderProvider();
+    await waitFor(() => expect(submitted).toHaveLength(1));
+    expect(window.location.pathname).toBe('/');
+  });
+
+  it('a 401 drops it: the session is gone, ProtectedRoute takes them to /auth', async () => {
+    pendingAfterLogin('/scan-qr');
+    replies['/api/v1/auth/handoff'] = [reply(401, { error: 'UNAUTHENTICATED' })];
+    renderProvider();
+    await waitFor(() => expect(localStorage.getItem('accessToken')).toBeNull());
+    await act(async () => {});
+    expect(window.location.pathname).toBe('/');
+    expect(takeDeferredAuthRedirect()).toBeNull();
   });
 });

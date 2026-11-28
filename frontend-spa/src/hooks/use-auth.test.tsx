@@ -10,9 +10,16 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock('../lib/legacy-api-adapter', () => api);
 
+// A fixed tenant, so a membership in it gives the user a role.
+vi.mock('../lib/authz', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../lib/authz')>()),
+  getTenantContext: () => ({ businessId: 'business-1', brandId: null }),
+}));
+
 import { AuthProvider, useAuth } from './use-auth';
 import { queryClient } from '../lib/queryClient';
-import { clearPendingHandoff } from '../features/handoff/handoff';
+import { HandoffProvider } from '../features/handoff/HandoffProvider';
+import { clearPendingHandoff, resetHandoffInFlight, takeDeferredAuthRedirect } from '../features/handoff/handoff';
 
 const USER = { id: 'user-1', profile: { name: 'Mario' }, memberships: [] };
 
@@ -23,11 +30,17 @@ function Probe() {
 }
 
 // Returns the setTimeout calls made while logging in (timers are not run).
-async function logIn() {
+async function logIn(withHandoffProvider = false) {
   render(
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
-        <Probe />
+        {withHandoffProvider ? (
+          <HandoffProvider>
+            <Probe />
+          </HandoffProvider>
+        ) : (
+          <Probe />
+        )}
       </AuthProvider>
     </QueryClientProvider>,
   );
@@ -44,6 +57,8 @@ async function logIn() {
 
 beforeEach(() => {
   clearPendingHandoff();
+  takeDeferredAuthRedirect();
+  resetHandoffInFlight();
   sessionStorage.clear();
   queryClient.clear();
   api.getCurrentUser.mockResolvedValue(null);
@@ -53,6 +68,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  window.history.replaceState({}, '', '/');
 });
 
 describe('AuthProvider — redirect after login', () => {
@@ -65,5 +82,68 @@ describe('AuthProvider — redirect after login', () => {
     sessionStorage.setItem('pendingHandoff', JSON.stringify({ target: 'promo-site', at: Date.now() }));
     expect(await logIn()).toHaveLength(0);
     expect(auth.user).toMatchObject({ id: 'user-1' });
+  });
+});
+
+describe('AuthProvider + HandoffProvider — fresh login with a pending handoff', () => {
+  const ACCEPTED = { termsOfService: true, privacyPolicy: true };
+  const STAFF = { ...USER, userAgreement: ACCEPTED, memberships: [{ businessId: 'business-1', role: 'STAFF' }] };
+  const CUSTOMER = { ...USER, userAgreement: ACCEPTED, memberships: [{ businessId: 'business-1', role: 'USER' }] };
+
+  // The handoff endpoint answers `status` once; anything else is unexpected.
+  function handoffReplies(status: number, body: unknown) {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (!String(url).endsWith('/api/v1/auth/handoff')) throw new Error(`unexpected fetch ${url}`);
+      return {
+        ok: status >= 200 && status < 300,
+        status,
+        statusText: String(status),
+        headers: new Headers({ 'Content-Type': 'application/json' }),
+        json: async () => body,
+      };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  }
+
+  let submitted: number;
+  beforeEach(() => {
+    localStorage.setItem('accessToken', 'access-1');
+    sessionStorage.setItem('pendingHandoff', JSON.stringify({ target: 'promo-site', at: Date.now() }));
+    window.history.replaceState({}, '', '/');
+    submitted = 0;
+    vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => {
+      submitted++;
+    });
+  });
+
+  it('staff: a failed handoff still lands on their role page', async () => {
+    api.login.mockResolvedValue(STAFF);
+    const fetchMock = handoffReplies(404, { error: 'UNKNOWN_HANDOFF_TARGET' });
+    expect(await logIn(true)).toHaveLength(0);
+    await waitFor(() => expect(window.location.pathname).toBe('/scan-qr'));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(submitted).toBe(0);
+  });
+
+  it('customer: a failed handoff leaves them on the customer page', async () => {
+    api.login.mockResolvedValue(CUSTOMER);
+    const fetchMock = handoffReplies(403, { error: 'FORBIDDEN' });
+    const historyLength = window.history.length;
+    expect(await logIn(true)).toHaveLength(0);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(window.location.pathname).toBe('/');
+    expect(window.history.length).toBe(historyLength);
+    expect(submitted).toBe(0);
+  });
+
+  it('staff: a successful handoff leaves the page, no redirect of its own', async () => {
+    api.login.mockResolvedValue(STAFF);
+    handoffReplies(200, { token: 'tok', expiresIn: 60, url: 'https://promo.example.com/handoff' });
+    expect(await logIn(true)).toHaveLength(0);
+    await waitFor(() => expect(submitted).toBe(1));
+    await act(async () => {});
+    expect(window.location.pathname).toBe('/');
   });
 });

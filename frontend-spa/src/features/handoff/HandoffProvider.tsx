@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Loader2 } from 'lucide-react';
+import { navigate } from 'wouter/use-browser-location';
 import { useAuth } from '../../hooks/use-auth';
 import { toast } from '../../hooks/use-toast';
 import { ToastAction } from '../../components/ui/toast';
@@ -9,6 +10,7 @@ import {
   getPendingHandoff,
   resetHandoffInFlight,
   runHandoff,
+  takeDeferredAuthRedirect,
   type HandoffFailure,
   type HandoffSource,
 } from './handoff';
@@ -69,8 +71,9 @@ function notifyFailure(reason: HandoffFailure, source: HandoffSource, retry: () 
  * Where "this customer is now authenticated" turns into "take them to the
  * handoff target" instead of their card. Every way in — password login,
  * registration, Google, a reload with a live session — ends with useAuth()
- * holding a user; this is the one place that reacts to it. (use-auth skips its
- * post-login hard redirect while a handoff is pending, so the two do not race.)
+ * holding a user; this is the one place that reacts to it. (use-auth holds back
+ * its post-login hard redirect while a handoff is pending, so the two do not
+ * race; a handoff that fails finishes it here.)
  *
  * The server decides who may go where: no role check here.
  */
@@ -85,6 +88,13 @@ export function HandoffProvider({ children }: { children: ReactNode }) {
       if (!result || result.ok) return; // already running, or leaving the page
       setBusy(false);
       notifyFailure(result.reason, source, () => void start(target, source));
+      // Still here: finish the post-login redirect use-auth held back. In-app,
+      // so the notice and its "Riprova" survive; after a 401 the session is
+      // gone and ProtectedRoute sends to /auth instead.
+      const redirect = takeDeferredAuthRedirect();
+      if (redirect && result.reason !== 'UNAUTHENTICATED' && redirect !== window.location.pathname) {
+        navigate(redirect);
+      }
     },
     [],
   );
