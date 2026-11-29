@@ -167,7 +167,7 @@ describe('check-brand.mjs', () => {
       }
     });
 
-    it("complete config passes, on a brand and on Che Pizza's own build", () => {
+    it('complete config passes, with and without brand variables', () => {
       for (const env of [{ ...BRAND, ...INVITES }, INVITES]) {
         const r = run(env);
         expect(r.status).toBe(0);
