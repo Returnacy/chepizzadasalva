@@ -133,8 +133,8 @@ describe('ScanQRPage — camera scan stays on the page', () => {
 });
 
 describe('ScanQRPage — invite-link label', () => {
-  const PENDING = 'Invitato da un amico · timbro di benvenuto da dare';
-  const DONE = 'Invitato da un amico · già timbrato';
+  const PENDING = 'Invitato · timbro da dare';
+  const DONE = 'Invitato · già timbrato';
 
   async function scan() {
     QR_TEXT.value = 'user-123';

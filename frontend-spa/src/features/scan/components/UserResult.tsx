@@ -33,10 +33,10 @@ export function UserResult({ user, referralStatus, stampCounter, onInc, onDec, o
             <div><h3 className="text-xl font-bold text-gray-900">{user.name}</h3><p className="text-gray-600">{user.email || user.phone || 'Cliente'}</p></div>
           </div>
           {referralStatus === 'pending' && (
-            <div className="mb-4 inline-flex items-center px-3 py-1 rounded-full text-sm font-semibold bg-yellow-100 text-yellow-800"><UserPlus className="w-4 h-4 mr-1" />Invitato da un amico · timbro di benvenuto da dare</div>
+            <div className="mb-4 inline-flex items-center px-3 py-1 rounded-full text-sm font-semibold bg-yellow-100 text-yellow-800"><UserPlus className="w-4 h-4 mr-1" />Invitato · timbro da dare</div>
           )}
           {referralStatus === 'rewarded' && (
-            <div className="mb-4 inline-flex items-center px-3 py-1 rounded-full text-sm bg-gray-100 text-gray-600"><UserPlus className="w-4 h-4 mr-1" />Invitato da un amico · già timbrato</div>
+            <div className="mb-4 inline-flex items-center px-3 py-1 rounded-full text-sm bg-gray-100 text-gray-600"><UserPlus className="w-4 h-4 mr-1" />Invitato · già timbrato</div>
           )}
           <div className="bg-brand-cream p-4 rounded-xl">
             <div className="flex justify-between items-center"><span className="text-gray-700 font-medium">Timbri attuali:</span><span className="text-2xl font-bold text-brand-blue">{validStamps}</span></div>

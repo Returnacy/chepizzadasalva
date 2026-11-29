@@ -1159,10 +1159,9 @@ SPA non cattura `?invite=`, non mostra card e non fa richieste in più.
   dall'apertura del link (un login di un account esistente non lo manda mai).
 
 - **Schermata scanner dello staff**: con `VITE_REFERRAL_ENABLED=true`, un
-  cliente arrivato da un link mostra sotto il nome *Invitato da un amico ·
-  timbro di benvenuto da dare* (invito valido, premio ancora pagabile) oppure
-  *Invitato da un amico · già timbrato*. Il timbro di benvenuto lo aggiunge lo
-  staff con il bottone di sempre. L'informazione arriva con la stessa chiamata
+  cliente arrivato da un link mostra sotto il nome *Invitato · timbro da dare*
+  (invito valido, premio ancora pagabile) oppure *Invitato · già timbrato*. Il
+  timbro di benvenuto lo aggiunge lo staff con il bottone di sempre. L'informazione arriva con la stessa chiamata
   `GET /api/v1/prizes/progression` che lo scanner fa già (parametro
   `includeReferral=1`, rispettato solo per lo staff e solo con il programma
   caricato): nessuna richiesta in più, e senza il parametro o senza
