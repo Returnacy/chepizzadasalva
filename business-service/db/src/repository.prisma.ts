@@ -688,4 +688,75 @@ export class RepositoryPrisma {
     `;
     return rows.map(r => ({ dow: Number(r.dow), hour: Number(r.hour), count: Number(r.count) }));
   }
+
+  // ===========================================================================
+  // Referral program. Nothing below runs unless REFERRAL_PROGRAM is set and the
+  // boot probe found the two tables (server/src/referrals/program.ts): on a DB
+  // without them these methods are never called.
+  // ===========================================================================
+
+  async referralTablesExist(): Promise<boolean> {
+    const rows: Array<{ ok: boolean }> = await prisma.$queryRaw`
+      SELECT (to_regclass('"ReferralCode"') IS NOT NULL AND to_regclass('"Referral"') IS NOT NULL) AS ok
+    `;
+    return rows[0]?.ok === true;
+  }
+
+  async findReferralCodeByUser(userId: string) {
+    return prisma.referralCode.findUnique({ where: { brandId_userId: { brandId: this.brandId, userId } } });
+  }
+
+  async findReferralCode(code: string) {
+    return prisma.referralCode.findUnique({ where: { brandId_code: { brandId: this.brandId, code } } });
+  }
+
+  // Throws Prisma P2002 if the code is taken or the user already has one.
+  async createReferralCode(userId: string, code: string) {
+    return prisma.referralCode.create({ data: { brandId: this.brandId, userId, code } });
+  }
+
+  async findReferralByFriend(friendUserId: string) {
+    return prisma.referral.findUnique({ where: { brandId_friendUserId: { brandId: this.brandId, friendUserId } } });
+  }
+
+  // Any stamp, redeemed or not, at any location of the brand.
+  async hasAnyStampInBrand(userId: string): Promise<boolean> {
+    const stamp = await prisma.stamp.findFirst({
+      where: { userId, businessId: { in: await this.getBrandBusinessIds() } },
+      select: { id: true },
+    });
+    return stamp !== null;
+  }
+
+  // Throws Prisma P2002 if the friend already has a referral.
+  async createReferral(input: { code: string; inviterUserId: string; friendUserId: string }) {
+    return prisma.referral.create({ data: { brandId: this.brandId, ...input } });
+  }
+
+  // Marks the friend's referral rewarded and decides the inviter's reward in one
+  // transaction: `firstReward` if none of the inviter's other referrals has been
+  // rewarded yet, `nextReward` otherwise. Null when there is nothing to reward
+  // (no referral, or already rewarded: a retry or a double tap). The advisory
+  // lock serialises rewards per inviter, so two friends stamped at the same
+  // moment cannot both count as the first one.
+  async markReferralRewarded(input: { friendUserId: string; businessId: string; firstReward: number; nextReward: number }) {
+    const pending = await prisma.referral.findFirst({
+      where: { brandId: this.brandId, friendUserId: input.friendUserId, rewardedAt: null },
+      select: { id: true, inviterUserId: true },
+    });
+    if (!pending) return null;
+    return prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`referral:${pending.inviterUserId}`}))`;
+      const alreadyRewarded = await tx.referral.count({
+        where: { brandId: this.brandId, inviterUserId: pending.inviterUserId, rewardedAt: { not: null } },
+      });
+      const stamps = alreadyRewarded === 0 ? input.firstReward : input.nextReward;
+      const marked = await tx.referral.updateMany({
+        where: { id: pending.id, rewardedAt: null },
+        data: { rewardedAt: new Date(), rewardStamps: stamps, rewardBusinessId: input.businessId },
+      });
+      if (marked.count !== 1) return null;
+      return { referralId: pending.id, inviterUserId: pending.inviterUserId, stamps };
+    });
+  }
 }

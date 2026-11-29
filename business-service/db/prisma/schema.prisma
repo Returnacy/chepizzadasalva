@@ -99,3 +99,37 @@ model Coupon {
   prize      Prize    @relation(fields: [prizeId], references: [id])
   @@index([userId, businessId, prizeId])
 }
+
+// --- Referral program (REFERRAL_PROGRAM, off unless set) ---------------------
+// Two standalone tables, applied by hand from prisma/manual/. No relations to the
+// existing models on purpose: queries on Stamp/Coupon/Business/... stay exactly
+// what they were, and a DB without these tables runs the rest of the code fine.
+// Ids are user-service User.id values, stored as plain strings like Stamp.userId.
+
+// A customer's personal invite code (one per customer).
+model ReferralCode {
+  id        String   @id @default(uuid())
+  brandId   String
+  userId    String
+  code      String
+  createdAt DateTime @default(now())
+  @@unique([brandId, userId])
+  @@unique([brandId, code])
+}
+
+// A friend who registered through an inviter's code. rewardedAt is set once,
+// when the friend's first stamp rewards the inviter; rewardStamps is what the
+// inviter got for it, and rewardBusinessId where those stamps were added.
+model Referral {
+  id               String    @id @default(uuid())
+  brandId          String
+  code             String
+  inviterUserId    String
+  friendUserId     String
+  claimedAt        DateTime  @default(now())
+  rewardedAt       DateTime?
+  rewardStamps     Int?
+  rewardBusinessId String?
+  @@unique([brandId, friendUserId])
+  @@index([brandId, inviterUserId])
+}

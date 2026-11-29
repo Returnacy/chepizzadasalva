@@ -17,20 +17,20 @@ export declare class RepositoryPrisma {
     private walletBusinessFilter;
     listPrizes(): Promise<{
         id: string;
-        brandId: string | null;
         name: string;
         createdAt: Date;
         updatedAt: Date;
+        brandId: string | null;
         businessId: string | null;
         pointsRequired: number;
         isPromotional: boolean;
     }[]>;
     listNonPromotionalPrizes(): Promise<{
         id: string;
-        brandId: string | null;
         name: string;
         createdAt: Date;
         updatedAt: Date;
+        brandId: string | null;
         businessId: string | null;
         pointsRequired: number;
         isPromotional: boolean;
@@ -43,30 +43,30 @@ export declare class RepositoryPrisma {
         brandId?: string | null;
     }): Promise<{
         id: string;
-        brandId: string | null;
         name: string;
         createdAt: Date;
         updatedAt: Date;
+        brandId: string | null;
         businessId: string | null;
         pointsRequired: number;
         isPromotional: boolean;
     }>;
     getLastNonPromotionalPrize(userId: string): Promise<{
         id: string;
-        brandId: string | null;
         name: string;
         createdAt: Date;
         updatedAt: Date;
+        brandId: string | null;
         businessId: string | null;
         pointsRequired: number;
         isPromotional: boolean;
     } | null>;
     getNextNonPromotionalPrize(userId: string): Promise<{
         id: string;
-        brandId: string | null;
         name: string;
         createdAt: Date;
         updatedAt: Date;
+        brandId: string | null;
         businessId: string | null;
         pointsRequired: number;
         isPromotional: boolean;
@@ -101,10 +101,10 @@ export declare class RepositoryPrisma {
     createCoupon(userId: string, businessId: string, prizeId: string, code: string, expiredAt?: Date | null): Promise<{
         prize: {
             id: string;
-            brandId: string | null;
             name: string;
             createdAt: Date;
             updatedAt: Date;
+            brandId: string | null;
             businessId: string | null;
             pointsRequired: number;
             isPromotional: boolean;
@@ -124,10 +124,10 @@ export declare class RepositoryPrisma {
     getCouponById(couponId: string): Promise<({
         prize: {
             id: string;
-            brandId: string | null;
             name: string;
             createdAt: Date;
             updatedAt: Date;
+            brandId: string | null;
             businessId: string | null;
             pointsRequired: number;
             isPromotional: boolean;
@@ -147,10 +147,10 @@ export declare class RepositoryPrisma {
     findCouponByCode(code: string, businessId: string): Promise<({
         prize: {
             id: string;
-            brandId: string | null;
             name: string;
             createdAt: Date;
             updatedAt: Date;
+            brandId: string | null;
             businessId: string | null;
             pointsRequired: number;
             isPromotional: boolean;
@@ -170,10 +170,10 @@ export declare class RepositoryPrisma {
     redeemCoupon(couponId: string, redeemedBusinessId?: string | null): Promise<{
         prize: {
             id: string;
-            brandId: string | null;
             name: string;
             createdAt: Date;
             updatedAt: Date;
+            brandId: string | null;
             businessId: string | null;
             pointsRequired: number;
             isPromotional: boolean;
@@ -193,10 +193,10 @@ export declare class RepositoryPrisma {
     listCoupons(userId: string, businessId: string): Promise<({
         prize: {
             id: string;
-            brandId: string | null;
             name: string;
             createdAt: Date;
             updatedAt: Date;
+            brandId: string | null;
             businessId: string | null;
             pointsRequired: number;
             isPromotional: boolean;
@@ -216,10 +216,10 @@ export declare class RepositoryPrisma {
     listNonPromotionalCoupons(userId: string, businessId: string): Promise<({
         prize: {
             id: string;
-            brandId: string | null;
             name: string;
             createdAt: Date;
             updatedAt: Date;
+            brandId: string | null;
             businessId: string | null;
             pointsRequired: number;
             isPromotional: boolean;
@@ -239,10 +239,10 @@ export declare class RepositoryPrisma {
     getLastNonPromotionalCoupon(userId: string): Promise<({
         prize: {
             id: string;
-            brandId: string | null;
             name: string;
             createdAt: Date;
             updatedAt: Date;
+            brandId: string | null;
             businessId: string | null;
             pointsRequired: number;
             isPromotional: boolean;
@@ -337,6 +337,65 @@ export declare class RepositoryPrisma {
         hour: number;
         count: number;
     }>>;
+    referralTablesExist(): Promise<boolean>;
+    findReferralCodeByUser(userId: string): Promise<{
+        id: string;
+        createdAt: Date;
+        brandId: string;
+        userId: string;
+        code: string;
+    } | null>;
+    findReferralCode(code: string): Promise<{
+        id: string;
+        createdAt: Date;
+        brandId: string;
+        userId: string;
+        code: string;
+    } | null>;
+    createReferralCode(userId: string, code: string): Promise<{
+        id: string;
+        createdAt: Date;
+        brandId: string;
+        userId: string;
+        code: string;
+    }>;
+    findReferralByFriend(friendUserId: string): Promise<{
+        id: string;
+        brandId: string;
+        code: string;
+        inviterUserId: string;
+        friendUserId: string;
+        claimedAt: Date;
+        rewardedAt: Date | null;
+        rewardStamps: number | null;
+        rewardBusinessId: string | null;
+    } | null>;
+    hasAnyStampInBrand(userId: string): Promise<boolean>;
+    createReferral(input: {
+        code: string;
+        inviterUserId: string;
+        friendUserId: string;
+    }): Promise<{
+        id: string;
+        brandId: string;
+        code: string;
+        inviterUserId: string;
+        friendUserId: string;
+        claimedAt: Date;
+        rewardedAt: Date | null;
+        rewardStamps: number | null;
+        rewardBusinessId: string | null;
+    }>;
+    markReferralRewarded(input: {
+        friendUserId: string;
+        businessId: string;
+        firstReward: number;
+        nextReward: number;
+    }): Promise<{
+        referralId: string;
+        inviterUserId: string;
+        stamps: number;
+    } | null>;
 }
 export {};
 //# sourceMappingURL=repository.prisma.d.ts.map
