@@ -152,6 +152,56 @@ describe('check-brand.mjs', () => {
     });
   });
 
+  describe('optional invite links', () => {
+    const INVITES = {
+      VITE_REFERRAL_ENABLED: 'true',
+      VITE_REFERRAL_LINK_LABEL: 'Invita un amico',
+      VITE_REFERRAL_LINK_DESCRIPTION: 'Condividi il tuo link personale',
+    };
+
+    it('is not required: no referral vars passes and reports it off', () => {
+      for (const env of [{}, BRAND]) {
+        const r = run(env);
+        expect(r.status).toBe(0);
+        expect(r.out).toContain('Invite links: off');
+      }
+    });
+
+    it("complete config passes, on a brand and on Che Pizza's own build", () => {
+      for (const env of [{ ...BRAND, ...INVITES }, INVITES]) {
+        const r = run(env);
+        expect(r.status).toBe(0);
+        expect(r.out).toContain('Invite links: on');
+      }
+    });
+
+    it('explicitly off passes, label kept or not', () => {
+      for (const env of [{ ...BRAND, ...INVITES, VITE_REFERRAL_ENABLED: 'false' }, { ...BRAND, VITE_REFERRAL_ENABLED: 'false' }]) {
+        const r = run(env);
+        expect(r.status).toBe(0);
+        expect(r.out).toContain('Invite links: off');
+      }
+    });
+
+    it('rejects a switch that is not true/false', () => {
+      const r = run({ ...BRAND, ...INVITES, VITE_REFERRAL_ENABLED: 'yes' });
+      expect(r.status).toBe(1);
+      expect(r.out).toContain('VITE_REFERRAL_ENABLED must be "true" or "false"');
+    });
+
+    it('rejects an enabled switch whose label was dropped (bulk import)', () => {
+      const r = run({ ...BRAND, VITE_REFERRAL_ENABLED: 'true' });
+      expect(r.status).toBe(1);
+      expect(r.out).toContain('VITE_REFERRAL_LINK_LABEL is empty');
+    });
+
+    it('rejects card text without the switch', () => {
+      const r = run({ ...BRAND, VITE_REFERRAL_LINK_LABEL: 'Invita un amico' });
+      expect(r.status).toBe(1);
+      expect(r.out).toContain('VITE_REFERRAL_ENABLED is unset');
+    });
+  });
+
   // The real file a client's Pages project imports, when this machine has it.
   const SUDEST = '/Volumes/manzDisk/ManzDisk_Coding/PizzeriaOS/clients/sudest/pages.env';
   it.skipIf(!existsSync(SUDEST))('Sud Est pages.env passes locally and on returnacy-sudest', () => {

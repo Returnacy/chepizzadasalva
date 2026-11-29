@@ -144,6 +144,23 @@ if (handoffTarget === '' && (handoffLabel !== '' || handoffDescription !== '')) 
   errors.push('VITE_HANDOFF_LINK_LABEL/DESCRIPTION are set but VITE_HANDOFF_LINK_TARGET is empty: the card would not render');
 }
 
+// 3c. Optional invite links (src/features/referral/referral.ts): on only with
+// VITE_REFERRAL_ENABLED=true, a tri-state like Google login, and then the card
+// needs its label — the half the bulk import drops (it carries spaces, failure
+// mode 5). Card text without the switch means the switch went missing.
+const referralEnabled = (env.VITE_REFERRAL_ENABLED ?? '').trim();
+const referralLabel = (env.VITE_REFERRAL_LINK_LABEL ?? '').trim();
+const referralDescription = (env.VITE_REFERRAL_LINK_DESCRIPTION ?? '').trim();
+if (referralEnabled !== '' && referralEnabled !== 'true' && referralEnabled !== 'false') {
+  errors.push(`VITE_REFERRAL_ENABLED must be "true" or "false" (or unset), got "${referralEnabled}"`);
+}
+if (referralEnabled === 'true' && referralLabel === '') {
+  errors.push('VITE_REFERRAL_ENABLED is true but VITE_REFERRAL_LINK_LABEL is empty: the invite card would not render');
+}
+if (referralEnabled === '' && (referralLabel !== '' || referralDescription !== '')) {
+  errors.push('VITE_REFERRAL_LINK_LABEL/DESCRIPTION are set but VITE_REFERRAL_ENABLED is unset: invite links would stay off');
+}
+
 // 4. An empty VITE_BRAND_NAME means "Che Pizza's own build" — but only if the
 // env carries nothing else of a brand. Anything else set is a partial import
 // (see failure mode 5), and taking it for Che Pizza would skip every check
@@ -260,3 +277,4 @@ const googleLoginOn = googleLoginEnabled === 'true' || isChePizza;
 console.log(`✔ Brand configuration OK (${isChePizza ? 'Che Pizza (defaults)' : brandName})`);
 console.log(`  Google login: ${googleLoginOn ? 'on' : 'off (button hidden)'}`);
 console.log(`  Handoff card: ${handoffTarget ? `on (${handoffTarget})` : 'off'}`);
+console.log(`  Invite links: ${referralEnabled === 'true' ? 'on' : 'off'}`);

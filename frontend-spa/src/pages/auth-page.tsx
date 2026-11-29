@@ -13,6 +13,7 @@ import { tokenService } from '../lib/token-service';
 import { BRAND } from '../config/brand';
 import { getGoogleClientId, isGoogleLoginEnabled } from '../lib/brand-flags';
 import { hasPendingHandoff } from '../features/handoff/handoff';
+import { hasPendingInvite } from '../features/referral/referral';
 import loyaltyLogo from '@assets/che_pizza_fidelity_logo_horizontal.png';
 
 // Segmented-control trigger: transparent, so the sliding white pill behind it shows.
@@ -31,7 +32,8 @@ export default function AuthPage() {
   const googleEnabled = isGoogleLoginEnabled();
   // State for GIS and active tab
   const [gisReady, setGisReady] = useState(false);
-  const [activeTab, setActiveTab] = useState('login' as 'login' | 'register');
+  // Arrived through an invite link: they are here to sign up.
+  const [activeTab, setActiveTab] = useState((hasPendingInvite() ? 'register' : 'login') as 'login' | 'register');
   // Arrived through ?handoff=<target>: after signing in they go on, not to their card.
   const [handoffPending] = useState(hasPendingHandoff);
 
