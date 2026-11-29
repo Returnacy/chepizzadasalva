@@ -24,7 +24,7 @@ export function parseReferralProgram(raw, log) {
         log?.warn('[referral] REFERRAL_PROGRAM must be a JSON object; referral program OFF');
         return null;
     }
-    const { firstReward, nextReward, startsAt, endsAt } = parsed;
+    const { firstReward, nextReward, startsAt, endsAt, rewardUntil } = parsed;
     const starts = toDate(startsAt);
     const ends = toDate(endsAt);
     if (!isReward(firstReward) || !isReward(nextReward)) {
@@ -35,11 +35,22 @@ export function parseReferralProgram(raw, log) {
         log?.warn('[referral] REFERRAL_PROGRAM startsAt/endsAt must be dates with startsAt before endsAt; referral program OFF');
         return null;
     }
-    return { firstReward, nextReward, startsAt: starts, endsAt: ends };
+    const rewardsEnd = rewardUntil === undefined ? ends : toDate(rewardUntil);
+    if (!rewardsEnd || rewardsEnd.getTime() < ends.getTime()) {
+        log?.warn('[referral] REFERRAL_PROGRAM rewardUntil must be a date not before endsAt; referral program OFF');
+        return null;
+    }
+    return { firstReward, nextReward, startsAt: starts, endsAt: ends, rewardUntil: rewardsEnd };
 }
+/** Codes and claims: [startsAt, endsAt). */
 export function isReferralProgramOpen(program, now = new Date()) {
     const t = now.getTime();
     return t >= program.startsAt.getTime() && t < program.endsAt.getTime();
+}
+/** Rewards on a friend's first stamp: [startsAt, rewardUntil). */
+export function isReferralRewardOpen(program, now = new Date()) {
+    const t = now.getTime();
+    return t >= program.startsAt.getTime() && t < program.rewardUntil.getTime();
 }
 /**
  * The program this process runs with, decided once at boot: null unless
@@ -61,6 +72,12 @@ export async function loadReferralProgram(app) {
         app.log.error({ err }, '[referral] could not check the referral tables; referral program OFF until restart');
         return null;
     }
-    app.log.info({ firstReward: program.firstReward, nextReward: program.nextReward, startsAt: program.startsAt, endsAt: program.endsAt }, '[referral] referral program loaded');
+    app.log.info({
+        firstReward: program.firstReward,
+        nextReward: program.nextReward,
+        startsAt: program.startsAt,
+        endsAt: program.endsAt,
+        rewardUntil: program.rewardUntil,
+    }, '[referral] referral program loaded');
     return program;
 }

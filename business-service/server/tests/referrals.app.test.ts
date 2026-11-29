@@ -171,4 +171,33 @@ describe('buildApp with REFERRAL_PROGRAM', () => {
     expect((await stamp()).statusCode).toBe(200);
     await vi.waitFor(() => expect(touched).toContain('markReferralRewarded'));
   });
+  it('claims over, rewards still open: program loads, routes answer 409, the stamp hook still looks', async () => {
+    await boot(JSON.stringify({
+      firstReward: 4,
+      nextReward: 1,
+      startsAt: new Date(Date.now() - 7_200_000).toISOString(),
+      endsAt: new Date(Date.now() - 3_600_000).toISOString(),
+      rewardUntil: new Date(Date.now() + 3_600_000).toISOString(),
+    }));
+    expect(app.hasRoute({ method: 'POST', url: '/api/v1/referrals/code' })).toBe(true);
+    const res = await asCustomer('/api/v1/referrals/claim');
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ error: 'REFERRAL_PROGRAM_CLOSED' });
+    expect((await stamp()).statusCode).toBe(200);
+    await vi.waitFor(() => expect(touched).toContain('markReferralRewarded'));
+  });
+
+  it('rewardUntil before endsAt: the whole config is invalid, program off', async () => {
+    await boot(JSON.stringify({
+      firstReward: 4,
+      nextReward: 1,
+      startsAt: new Date(Date.now() - 60_000).toISOString(),
+      endsAt: new Date(Date.now() + 3_600_000).toISOString(),
+      rewardUntil: new Date(Date.now() + 60_000).toISOString(),
+    }));
+    await expectNoReferralRoutes();
+    expect((await stamp()).statusCode).toBe(200);
+    await settle();
+    expect(touched).toEqual([]);
+  });
 });

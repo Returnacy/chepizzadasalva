@@ -1122,16 +1122,32 @@ SPA non cattura `?invite=`, non mostra card e non fa richieste in più.
 
 | Dove | Variabile | Valore |
 |---|---|---|
-| business-service del brand | `REFERRAL_PROGRAM` | `{"firstReward":4,"nextReward":1,"startsAt":"2026-12-01T00:00:00+01:00","endsAt":"2027-01-07T00:00:00+01:00"}` (JSON su una riga; numeri e date sono un esempio) |
+| business-service del brand | `REFERRAL_PROGRAM` | `{"firstReward":4,"nextReward":1,"startsAt":"2026-12-01T00:00:00+01:00","endsAt":"2026-12-02T00:00:00+01:00","rewardUntil":"2027-01-07T00:00:00+01:00"}` (JSON su una riga; numeri e date sono un esempio) |
 | Cloudflare Pages del brand | `VITE_REFERRAL_ENABLED` | `true` |
 | Cloudflare Pages del brand | `VITE_REFERRAL_LINK_LABEL` | titolo della card — testo del cliente, mai inventato |
 | Cloudflare Pages del brand | `VITE_REFERRAL_LINK_DESCRIPTION` | opzionale, riga sotto il titolo |
 
+- **Due date diverse, due cose diverse:**
+  - **finestra inviti** `[startsAt, endsAt)`: la card mostra il link, si creano
+    codici e si accettano le registrazioni da link. Può essere breve (es. un
+    giorno). Dopo `endsAt` le due rotte rispondono `409
+    REFERRAL_PROGRAM_CLOSED`, la card sparisce da sola e chi si registra da un
+    link vecchio diventa un cliente normale, non collegato a nessuno;
+  - **scadenza premi** `rewardUntil` (facoltativa, default = `endsAt`): fino a
+    questa data il **primo timbro** di un amico che si è registrato in tempo
+    premia ancora l'invitante, con la stessa regola `firstReward` /
+    `nextReward`. Dopo, il timbro dell'amico si registra normalmente e
+    l'invitante non riceve niente (la riga `Referral` resta con `rewardedAt`
+    NULL).
+
+  Esempio: inviti aperti per un giorno, premi pagati per chi passa in cassa
+  entro un mese. Senza `rewardUntil` le due finestre coincidono.
 - `REFERRAL_PROGRAM` è **fail-closed**: JSON non valido, premi non interi o
-  fuori da 1–200, date non valide o `startsAt` non prima di `endsAt` → programma
-  spento, con un warning `[referral]` a log. La finestra è `[startsAt, endsAt)`:
-  fuori non si creano codici, non si accettano inviti e non si premia; il codice
-  resta in piedi, dormiente. Scrivere le date con l'offset (`+01:00`).
+  fuori da 1–200, date non valide, `startsAt` non prima di `endsAt`, oppure
+  `rewardUntil` presente ma non una data o **precedente a `endsAt`** → tutto il
+  programma spento, con un warning `[referral]` a log. Fuori da entrambe le
+  finestre il codice resta in piedi, dormiente. Scrivere le date con l'offset
+  (`+01:00`).
 - `check-brand.mjs` fa fallire il build se `VITE_REFERRAL_ENABLED` non è
   `true`/`false`, se è `true` senza `LABEL` (l'import in blocco scarta i valori
   con spazi, §6.2), o se c'è `LABEL`/`DESCRIPTION` senza `ENABLED`.
@@ -1162,11 +1178,32 @@ SPA non cattura `?invite=`, non mostra card e non fa richieste in più.
 
 ### Spegnere
 
-- **Fine naturale**: passato `endsAt` il programma è dormiente, non serve
-  toccare niente.
+- **Fine naturale**: passato `endsAt` niente più inviti, passato `rewardUntil`
+  niente più premi; non serve toccare niente. `REFERRAL_PROGRAM` va lasciata
+  impostata almeno fino a `rewardUntil`: toglierla prima significa non pagare
+  gli amici registrati in tempo che non sono ancora passati in cassa.
 - **Subito**: ordine inverso — `VITE_REFERRAL_ENABLED` tolta (o `false`) e nuovo
-  build Pages, poi `REFERRAL_PROGRAM` tolta e redeploy. Le tabelle e i dati
-  restano.
+  build Pages, poi `REFERRAL_PROGRAM` tolta e redeploy (questo ferma anche i
+  premi ancora in attesa). Le tabelle e i dati restano.
+
+### Riaprire gli inviti più avanti
+
+Si cambiano **solo le date** di `REFERRAL_PROGRAM` e si fa redeploy del
+servizio (la configurazione si legge all'avvio). Nessun SQL, nessun build della
+SPA se `VITE_REFERRAL_*` sono rimaste impostate. Ogni cliente ritrova lo stesso
+codice di prima, quindi i link già condivisi tornano a funzionare. Due
+attenzioni:
+
+- `rewardUntil` deve restare **non prima** del nuovo `endsAt`, altrimenti il
+  programma si spegne del tutto;
+- `startsAt` vale anche per i premi: spostarlo nel futuro sospende fino a quella
+  data anche i premi degli amici registrati nella finestra precedente. Per non
+  perderli, aprire la nuova finestra con `startsAt` = adesso (o prima) e
+  allungare `rewardUntil`.
+
+Il conteggio "primo amico = `firstReward`" è per invitante e su tutta la vita
+del programma: chi è già stato premiato una volta in una finestra precedente
+riceve `nextReward` anche per il primo amico della finestra nuova.
 
 ### Rollback
 

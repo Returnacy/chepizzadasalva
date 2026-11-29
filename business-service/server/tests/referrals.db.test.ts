@@ -175,6 +175,41 @@ describe.skipIf(!url)('referral program against Postgres', async () => {
     expect(await prisma.referralCode.count()).toBe(0);
   });
 
+  it('claim window and reward deadline: invites claimed in time pay out after endsAt, until rewardUntil', async () => {
+    const HOUR = 3_600_000;
+    const shifted = (endsInHours: number, rewardUntilInHours: number) =>
+      parseReferralProgram(JSON.stringify({
+        firstReward: 4,
+        nextReward: 1,
+        startsAt: new Date(Date.now() - 10 * HOUR).toISOString(),
+        endsAt: new Date(Date.now() + endsInHours * HOUR).toISOString(),
+        rewardUntil: new Date(Date.now() + rewardUntilInHours * HOUR).toISOString(),
+      }))!;
+
+    // Claims while the claim window is open.
+    app = buildApp(shifted(1, 48));
+    const code = await codeOf('inviter-1');
+    for (const friend of ['friend-1', 'friend-2', 'friend-3']) expect((await claim(friend, code)).statusCode).toBe(200);
+
+    // The same program later on: claim window over, rewards still open.
+    app = buildApp(shifted(-1, 24));
+    expect((await claim('friend-4', code)).json()).toEqual({ error: 'REFERRAL_PROGRAM_CLOSED' });
+    expect((await as('inviter-1', '/api/v1/referrals/code')).statusCode).toBe(409);
+    await stamp('friend-1');
+    await vi.waitFor(() => expect(stampsOf('inviter-1')).resolves.toBe(4));
+    await stamp('friend-2');
+    await vi.waitFor(() => expect(stampsOf('inviter-1')).resolves.toBe(5));
+
+    // And after rewardUntil: the stamp lands, the inviter gets nothing, the referral stays unpaid.
+    app = buildApp(shifted(-2, -1));
+    expect((await stamp('friend-3')).statusCode).toBe(200);
+    await settle();
+    expect(await stampsOf('friend-3')).toBe(1);
+    expect(await stampsOf('inviter-1')).toBe(5);
+    expect((await referralOf('friend-3'))?.rewardedAt).toBeNull();
+    expect(await prisma.referral.count()).toBe(3);
+  });
+
   // Last: drops the referral tables, recreates them at the end.
   it('tables missing: the program does not load, and stamps keep working with or without it', async () => {
     await prisma.$executeRawUnsafe('DROP TABLE "Referral"');

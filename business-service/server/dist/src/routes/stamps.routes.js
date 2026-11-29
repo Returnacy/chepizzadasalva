@@ -2,7 +2,7 @@ import { z } from 'zod';
 import crypto from 'node:crypto';
 import { TokenService } from '../services/tokenService.js';
 import { UserServiceClient } from '../services/userServiceClient.js';
-import { isReferralProgramOpen } from '../referrals/program.js';
+import { isReferralRewardOpen } from '../referrals/program.js';
 export function registerStampsRoutes(app, { referralProgram = null } = {}) {
     // One client per app instance, built on first use: TokenService caches the
     // service token, so reusing it saves a token mint per scan. Lazy because
@@ -125,7 +125,7 @@ export function registerStampsRoutes(app, { referralProgram = null } = {}) {
             return;
         const program = referralProgram;
         void (async () => {
-            if (!isReferralProgramOpen(program))
+            if (!isReferralRewardOpen(program))
                 return;
             let reward = null;
             try {

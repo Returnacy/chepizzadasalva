@@ -3,7 +3,7 @@ import { z } from 'zod';
 import crypto from 'node:crypto';
 import { TokenService } from '../services/tokenService.js';
 import { UserServiceClient } from '../services/userServiceClient.js';
-import { isReferralProgramOpen, type ReferralProgram } from '../referrals/program.js';
+import { isReferralRewardOpen, type ReferralProgram } from '../referrals/program.js';
 
 export function registerStampsRoutes(
   app: FastifyInstance,
@@ -154,7 +154,7 @@ export function registerStampsRoutes(
     if (!referralProgram) return;
     const program = referralProgram;
     void (async () => {
-      if (!isReferralProgramOpen(program)) return;
+      if (!isReferralRewardOpen(program)) return;
       let reward: { referralId: string; inviterUserId: string; stamps: number } | null = null;
       try {
         reward = await app.repository.markReferralRewarded({

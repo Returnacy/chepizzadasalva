@@ -11,7 +11,7 @@ vi.mock('../src/services/tokenService.js', () => ({
   TokenService: { fromEnv: vi.fn(() => ({})) },
 }));
 
-const { parseReferralProgram, isReferralProgramOpen } = await import('../src/referrals/program.js');
+const { parseReferralProgram, isReferralProgramOpen, isReferralRewardOpen } = await import('../src/referrals/program.js');
 const { registerReferralRoutes, newReferralCode } = await import('../src/routes/referrals.routes.js');
 const { registerStampsRoutes } = await import('../src/routes/stamps.routes.js');
 
@@ -19,13 +19,18 @@ const BRAND_ID = 'brand-1';
 const BUSINESS_ID = 'business-1';
 const PRIZE = { id: 'prize-1', name: 'Prize', pointsRequired: 15 };
 const NOW = Date.now();
+const HOUR = 60 * 60_000;
 const OPEN = {
   firstReward: 4,
   nextReward: 1,
   startsAt: new Date(NOW - 60_000),
-  endsAt: new Date(NOW + 60 * 60_000),
+  endsAt: new Date(NOW + HOUR),
+  rewardUntil: new Date(NOW + HOUR),
 };
-const CLOSED = { ...OPEN, startsAt: new Date(NOW - 2 * 60 * 60_000), endsAt: new Date(NOW - 60 * 60_000) };
+// Claims over, rewards still payable.
+const REWARDS_ONLY = { ...OPEN, startsAt: new Date(NOW - 2 * HOUR), endsAt: new Date(NOW - HOUR), rewardUntil: new Date(NOW + HOUR) };
+// Both over.
+const CLOSED = { ...OPEN, startsAt: new Date(NOW - 3 * HOUR), endsAt: new Date(NOW - 2 * HOUR), rewardUntil: new Date(NOW - HOUR) };
 
 const uniqueViolation = () => Object.assign(new Error('Unique constraint failed'), { code: 'P2002' });
 
@@ -74,13 +79,21 @@ describe('parseReferralProgram', () => {
   const valid = { firstReward: 4, nextReward: 1, startsAt: '2026-12-01T00:00:00Z', endsAt: '2027-01-07T00:00:00Z' };
   const log = { warn: vi.fn() };
 
-  it('parses a complete configuration', () => {
+  it('parses a configuration without rewardUntil: rewards end with claims', () => {
     expect(parseReferralProgram(JSON.stringify(valid), log)).toEqual({
       firstReward: 4,
       nextReward: 1,
       startsAt: new Date('2026-12-01T00:00:00Z'),
       endsAt: new Date('2027-01-07T00:00:00Z'),
+      rewardUntil: new Date('2027-01-07T00:00:00Z'),
     });
+  });
+
+  it('parses a later rewardUntil, and one equal to endsAt', () => {
+    expect(parseReferralProgram(JSON.stringify({ ...valid, rewardUntil: '2027-02-01T00:00:00+01:00' }), log)?.rewardUntil)
+      .toEqual(new Date('2027-01-31T23:00:00Z'));
+    expect(parseReferralProgram(JSON.stringify({ ...valid, rewardUntil: valid.endsAt }), log)?.rewardUntil)
+      .toEqual(new Date(valid.endsAt));
   });
 
   it('is off, silently, when unset or blank', () => {
@@ -101,6 +114,10 @@ describe('parseReferralProgram', () => {
     ['a missing window end', JSON.stringify({ ...valid, endsAt: undefined })],
     ['an invalid date', JSON.stringify({ ...valid, startsAt: 'tomorrow' })],
     ['a window that ends before it starts', JSON.stringify({ ...valid, startsAt: valid.endsAt, endsAt: valid.startsAt })],
+    ['a rewardUntil before endsAt', JSON.stringify({ ...valid, rewardUntil: '2027-01-06T23:59:59Z' })],
+    ['a rewardUntil that is not a date', JSON.stringify({ ...valid, rewardUntil: 'later' })],
+    ['a null rewardUntil', JSON.stringify({ ...valid, rewardUntil: null })],
+    ['a numeric rewardUntil', JSON.stringify({ ...valid, rewardUntil: 1798675200000 })],
   ])('fails closed on %s, with a warning', (_label, raw) => {
     log.warn.mockClear();
     expect(parseReferralProgram(raw, log)).toBeNull();
@@ -113,6 +130,15 @@ describe('parseReferralProgram', () => {
     expect(isReferralProgramOpen(program, new Date('2026-12-01T00:00:00Z'))).toBe(true);
     expect(isReferralProgramOpen(program, new Date('2027-01-06T23:59:59Z'))).toBe(true);
     expect(isReferralProgramOpen(program, new Date('2027-01-07T00:00:00Z'))).toBe(false);
+  });
+
+  it('the reward window is [startsAt, rewardUntil)', () => {
+    const program = parseReferralProgram(JSON.stringify({ ...valid, endsAt: '2026-12-02T00:00:00Z', rewardUntil: '2027-01-07T00:00:00Z' }))!;
+    expect(isReferralRewardOpen(program, new Date('2026-11-30T23:59:59Z'))).toBe(false);
+    expect(isReferralProgramOpen(program, new Date('2026-12-02T00:00:00Z'))).toBe(false);
+    expect(isReferralRewardOpen(program, new Date('2026-12-02T00:00:00Z'))).toBe(true);
+    expect(isReferralRewardOpen(program, new Date('2027-01-06T23:59:59Z'))).toBe(true);
+    expect(isReferralRewardOpen(program, new Date('2027-01-07T00:00:00Z'))).toBe(false);
   });
 });
 
@@ -145,16 +171,19 @@ describe('referral routes', () => {
     expect(repository.createReferral).not.toHaveBeenCalled();
   });
 
-  it('refuse everything outside the program window', async () => {
-    const repository = makeRepository();
-    const app = buildReferralApp(repository, CLOSED, FRIEND);
-    for (const url of ['/api/v1/referrals/code', '/api/v1/referrals/claim']) {
-      const res = await app.inject({ method: 'POST', url, payload: { code: 'ABCDEFGH' } });
-      expect(res.statusCode).toBe(409);
-      expect(res.json()).toEqual({ error: 'REFERRAL_PROGRAM_CLOSED' });
+  it('refuse everything after endsAt, also while rewards are still payable', async () => {
+    for (const program of [REWARDS_ONLY, CLOSED]) {
+      const repository = makeRepository();
+      const app = buildReferralApp(repository, program, FRIEND);
+      for (const url of ['/api/v1/referrals/code', '/api/v1/referrals/claim']) {
+        const res = await app.inject({ method: 'POST', url, payload: { code: 'ABCDEFGH' } });
+        expect(res.statusCode).toBe(409);
+        expect(res.json()).toEqual({ error: 'REFERRAL_PROGRAM_CLOSED' });
+      }
+      expect(repository.findReferralCodeByUser).not.toHaveBeenCalled();
+      expect(repository.createReferralCode).not.toHaveBeenCalled();
+      expect(repository.createReferral).not.toHaveBeenCalled();
     }
-    expect(repository.createReferralCode).not.toHaveBeenCalled();
-    expect(repository.createReferral).not.toHaveBeenCalled();
   });
 
   describe('POST /api/v1/referrals/code', () => {
@@ -325,13 +354,27 @@ describe('POST /api/v1/stamps/apply — inviter reward', () => {
     expect(repository.addStamps).toHaveBeenCalledTimes(1);
   });
 
-  it('outside the window, does not even look', async () => {
-    const repository = makeRepository();
+  it('after endsAt but before rewardUntil, still pays the inviter', async () => {
+    const markReferralRewarded = vi.fn(async () => ({ referralId: 'referral-1', inviterUserId: 'inviter-1', stamps: 4 }));
+    const repository = makeRepository({ markReferralRewarded });
+    const res = await apply(buildStampsApp(repository, REWARDS_ONLY));
+    expect(res.statusCode).toBe(200);
+    await vi.waitFor(() => expect(repository.addStamps).toHaveBeenCalledWith('inviter-1', BUSINESS_ID, 4));
+  });
+
+  it('after rewardUntil, returns before any referral method', async () => {
+    const touched: string[] = [];
+    const repository = new Proxy(makeRepository(), {
+      get(target: any, prop: string) {
+        if (typeof prop === 'string' && /referral/i.test(prop)) touched.push(prop);
+        return target[prop];
+      },
+    });
     const res = await apply(buildStampsApp(repository, CLOSED));
     expect(res.statusCode).toBe(200);
     await vi.waitFor(() => expect(updateMembershipCounters).toHaveBeenCalledTimes(1));
     await new Promise((r) => setTimeout(r, 20));
-    expect(repository.markReferralRewarded).not.toHaveBeenCalled();
+    expect(touched).toEqual([]);
   });
 
   it('a failing referral check does not fail the stamp', async () => {

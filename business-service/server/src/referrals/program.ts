@@ -4,12 +4,16 @@ import type { FastifyInstance } from 'fastify';
  * Referral program configuration, per deployment (= per brand):
  *
  *   REFERRAL_PROGRAM={"firstReward":4,"nextReward":1,
- *                     "startsAt":"2026-12-01T00:00:00+01:00","endsAt":"2027-01-07T00:00:00+01:00"}
+ *                     "startsAt":"2026-12-01T00:00:00+01:00","endsAt":"2026-12-02T00:00:00+01:00",
+ *                     "rewardUntil":"2027-01-07T00:00:00+01:00"}
  *
  * A customer who invites a friend gets `firstReward` stamps when their first
  * invited friend receives a first stamp at the counter, and `nextReward` for
- * each friend after that. Outside [startsAt, endsAt) nothing new happens: no
- * codes, no claims, no rewards.
+ * each friend after that. Two windows:
+ *  - [startsAt, endsAt): codes are handed out and invites are claimed;
+ *  - [startsAt, rewardUntil): a friend's first stamp pays the inviter.
+ * `rewardUntil` is optional and defaults to `endsAt`; it may not be earlier.
+ * Outside both nothing new happens.
  *
  * Fail-closed: unset, invalid JSON or any invalid field means no program — the
  * referral routes are not registered and the stamp flow never looks at
@@ -21,6 +25,7 @@ export type ReferralProgram = {
   nextReward: number;
   startsAt: Date;
   endsAt: Date;
+  rewardUntil: Date;
 };
 
 // Same ceiling as POST /api/v1/stamps/apply, which adds the reward.
@@ -51,7 +56,7 @@ export function parseReferralProgram(raw: string | undefined, log?: Log): Referr
     log?.warn('[referral] REFERRAL_PROGRAM must be a JSON object; referral program OFF');
     return null;
   }
-  const { firstReward, nextReward, startsAt, endsAt } = parsed as Record<string, unknown>;
+  const { firstReward, nextReward, startsAt, endsAt, rewardUntil } = parsed as Record<string, unknown>;
   const starts = toDate(startsAt);
   const ends = toDate(endsAt);
   if (!isReward(firstReward) || !isReward(nextReward)) {
@@ -62,12 +67,24 @@ export function parseReferralProgram(raw: string | undefined, log?: Log): Referr
     log?.warn('[referral] REFERRAL_PROGRAM startsAt/endsAt must be dates with startsAt before endsAt; referral program OFF');
     return null;
   }
-  return { firstReward, nextReward, startsAt: starts, endsAt: ends };
+  const rewardsEnd = rewardUntil === undefined ? ends : toDate(rewardUntil);
+  if (!rewardsEnd || rewardsEnd.getTime() < ends.getTime()) {
+    log?.warn('[referral] REFERRAL_PROGRAM rewardUntil must be a date not before endsAt; referral program OFF');
+    return null;
+  }
+  return { firstReward, nextReward, startsAt: starts, endsAt: ends, rewardUntil: rewardsEnd };
 }
 
+/** Codes and claims: [startsAt, endsAt). */
 export function isReferralProgramOpen(program: ReferralProgram, now: Date = new Date()): boolean {
   const t = now.getTime();
   return t >= program.startsAt.getTime() && t < program.endsAt.getTime();
+}
+
+/** Rewards on a friend's first stamp: [startsAt, rewardUntil). */
+export function isReferralRewardOpen(program: ReferralProgram, now: Date = new Date()): boolean {
+  const t = now.getTime();
+  return t >= program.startsAt.getTime() && t < program.rewardUntil.getTime();
 }
 
 /**
@@ -91,7 +108,13 @@ export async function loadReferralProgram(app: FastifyInstance): Promise<Referra
     return null;
   }
   app.log.info(
-    { firstReward: program.firstReward, nextReward: program.nextReward, startsAt: program.startsAt, endsAt: program.endsAt },
+    {
+      firstReward: program.firstReward,
+      nextReward: program.nextReward,
+      startsAt: program.startsAt,
+      endsAt: program.endsAt,
+      rewardUntil: program.rewardUntil,
+    },
     '[referral] referral program loaded',
   );
   return program;
