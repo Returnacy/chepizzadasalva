@@ -318,8 +318,11 @@ export async function getUser(userId: string | number): Promise<ClientType> {
   }
 }
 
-// Prize progression helper: fetch thresholds for a given user
-export async function getPrizeProgression(userId: string): Promise<{ stampsLastPrize: number; stampsNextPrize: number; lastPrizeName?: string; nextPrizeName?: string; }>
+// Prize progression helper: fetch thresholds for a given user.
+// `includeReferral` (staff scan screen, referral builds only) asks the same
+// call whether the customer came through an invite link; see
+// features/referral/referral.ts. Without it the request is unchanged.
+export async function getPrizeProgression(userId: string, options?: { includeReferral?: boolean }): Promise<{ stampsLastPrize: number; stampsNextPrize: number; lastPrizeName?: string; nextPrizeName?: string; referralStatus?: string; }>
 {
   const DEFAULT_BASE = 15;
   try {
@@ -329,6 +332,9 @@ export async function getPrizeProgression(userId: string): Promise<{ stampsLastP
     });
     if (businessId) {
       params.set('businessId', String(businessId));
+    }
+    if (options?.includeReferral) {
+      params.set('includeReferral', '1');
     }
     const res = await businessHttp.get<any>(`/api/v1/prizes/progression?${params.toString()}`);
     const data = (res as any)?.data ?? res;
@@ -345,6 +351,7 @@ export async function getPrizeProgression(userId: string): Promise<{ stampsLastP
       stampsNextPrize,
       lastPrizeName: data.lastPrizeName,
       nextPrizeName: data.nextPrizeName,
+      ...(options?.includeReferral && typeof data.referralStatus === 'string' ? { referralStatus: data.referralStatus } : {}),
     };
   } catch (error) {
     return { stampsLastPrize: 0, stampsNextPrize: DEFAULT_BASE };

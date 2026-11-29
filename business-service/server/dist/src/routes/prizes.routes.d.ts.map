@@ -1,1 +1,1 @@
-{"version":3,"file":"prizes.routes.d.ts","sourceRoot":"","sources":["../../../src/routes/prizes.routes.ts"],"names":[],"mappings":"AAAA,OAAO,KAAK,EAAE,eAAe,EAAE,MAAM,SAAS,CAAC;AAI/C,wBAAgB,oBAAoB,CAAC,GAAG,EAAE,eAAe,QA8CxD"}
+{"version":3,"file":"prizes.routes.d.ts","sourceRoot":"","sources":["../../../src/routes/prizes.routes.ts"],"names":[],"mappings":"AAAA,OAAO,KAAK,EAAE,eAAe,EAAE,MAAM,SAAS,CAAC;AAG/C,OAAO,KAAK,EAAE,eAAe,EAAE,MAAM,yBAAyB,CAAC;AAG/D,wBAAgB,oBAAoB,CAClC,GAAG,EAAE,eAAe,EACpB,EAAE,eAAsB,EAAE,GAAE;IAAE,eAAe,CAAC,EAAE,eAAe,GAAG,IAAI,CAAA;CAAO,QAiE9E"}

@@ -90,7 +90,7 @@ export async function buildApp() {
     // the referral tables exist: see ./referrals/program.ts.
     const referralProgram = await loadReferralProgram(app);
     registerBusinessRoutes(app);
-    registerPrizesRoutes(app);
+    registerPrizesRoutes(app, { referralProgram });
     registerStampsRoutes(app, { referralProgram });
     registerCouponsRoutes(app);
     registerUsersRoutes(app);

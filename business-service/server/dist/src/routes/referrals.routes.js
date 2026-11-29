@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { z } from 'zod';
 import { callerIsBrandStaff } from '../authz/tenantAccess.js';
-import { isReferralProgramOpen } from '../referrals/program.js';
+import { isReferralProgramOpen, isReferralRewardOpen } from '../referrals/program.js';
 // 32 symbols, no 0/O/1/I: read aloud or typed from a screenshot without doubt.
 // 256 is a multiple of 32, so `byte % 32` is uniform.
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -11,6 +11,20 @@ export function newReferralCode() {
     return Array.from(crypto.randomBytes(CODE_LENGTH), (b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join('');
 }
 const isUniqueViolation = (err) => err?.code === 'P2002';
+/**
+ * For staff at the counter: did this customer sign up through an invite?
+ * 'pending' = yes, and their first stamp will still reward the inviter;
+ * 'rewarded' = yes, already paid out; 'none' = no, or too late to pay.
+ * Says nothing about who the inviter is.
+ */
+export async function friendReferralStatus(app, program, userId) {
+    const referral = await app.repository.findReferralByFriend(userId);
+    if (!referral)
+        return 'none';
+    if (referral.rewardedAt)
+        return 'rewarded';
+    return isReferralRewardOpen(program) ? 'pending' : 'none';
+}
 /**
  * Customer-facing referral routes. Not registered at all without a program
  * (REFERRAL_PROGRAM unset/invalid, or tables missing): every path here is 404.

@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import crypto from 'node:crypto';
 import { z } from 'zod';
 import { callerIsBrandStaff } from '../authz/tenantAccess.js';
-import { isReferralProgramOpen, type ReferralProgram } from '../referrals/program.js';
+import { isReferralProgramOpen, isReferralRewardOpen, type ReferralProgram } from '../referrals/program.js';
 
 // 32 symbols, no 0/O/1/I: read aloud or typed from a screenshot without doubt.
 // 256 is a multiple of 32, so `byte % 32` is uniform.
@@ -15,6 +15,25 @@ export function newReferralCode(): string {
 }
 
 const isUniqueViolation = (err: any) => err?.code === 'P2002';
+
+export type FriendReferralStatus = 'pending' | 'rewarded' | 'none';
+
+/**
+ * For staff at the counter: did this customer sign up through an invite?
+ * 'pending' = yes, and their first stamp will still reward the inviter;
+ * 'rewarded' = yes, already paid out; 'none' = no, or too late to pay.
+ * Says nothing about who the inviter is.
+ */
+export async function friendReferralStatus(
+  app: FastifyInstance,
+  program: ReferralProgram,
+  userId: string,
+): Promise<FriendReferralStatus> {
+  const referral = await app.repository.findReferralByFriend(userId);
+  if (!referral) return 'none';
+  if (referral.rewardedAt) return 'rewarded';
+  return isReferralRewardOpen(program) ? 'pending' : 'none';
+}
 
 /**
  * Customer-facing referral routes. Not registered at all without a program

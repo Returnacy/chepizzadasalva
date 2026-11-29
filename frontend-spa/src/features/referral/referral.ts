@@ -124,6 +124,14 @@ export async function claimPendingInvite(): Promise<void> {
   } catch {}
 }
 
+/**
+ * What the staff scan screen shows for a customer who signed up through an
+ * invite: 'pending' = their first stamp still rewards the inviter (the welcome
+ * stamp is due), 'rewarded' = already done. Comes with the prize progression
+ * the screen loads anyway (getPrizeProgression, includeReferral).
+ */
+export type ScanReferralStatus = 'pending' | 'rewarded';
+
 /** The signed-in customer's own code (created on first ask). */
 export async function fetchMyInviteCode(): Promise<string> {
   const res = await businessHttp.post<{ code?: unknown }>('/api/v1/referrals/code');

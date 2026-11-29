@@ -14,6 +14,7 @@ vi.mock('../src/services/tokenService.js', () => ({
 const { parseReferralProgram, isReferralProgramOpen, isReferralRewardOpen } = await import('../src/referrals/program.js');
 const { registerReferralRoutes, newReferralCode } = await import('../src/routes/referrals.routes.js');
 const { registerStampsRoutes } = await import('../src/routes/stamps.routes.js');
+const { registerPrizesRoutes } = await import('../src/routes/prizes.routes.js');
 
 const BRAND_ID = 'brand-1';
 const BUSINESS_ID = 'business-1';
@@ -389,5 +390,80 @@ describe('POST /api/v1/stamps/apply — inviter reward', () => {
     const repository = makeRepository({ markReferralRewarded: vi.fn(() => new Promise(() => {})) });
     const res = await apply(buildStampsApp(repository, OPEN));
     expect(res.statusCode).toBe(200);
+  });
+});
+
+describe('GET /api/v1/prizes/progression — referral status for the scan screen', () => {
+  function buildPrizesApp(repository: any, referralProgram: any, caller: Caller) {
+    const app = Fastify();
+    app.decorate('repository', repository);
+    app.addHook('preHandler', async (request: any) => {
+      request.selfUserId = caller.selfUserId;
+      request.userMemberships = [{ brandId: BRAND_ID, businessId: null, roles: caller.roles ?? ['user'] }];
+    });
+    registerPrizesRoutes(app, { referralProgram });
+    return app;
+  }
+  const STAFF: Caller = { selfUserId: 'staff-1', roles: ['staff'] };
+  const progression = (app: ReturnType<typeof buildPrizesApp>, query: string) =>
+    app.inject({ method: 'GET', url: `/api/v1/prizes/progression?userId=friend-1&businessId=${BUSINESS_ID}${query}` });
+
+  function tracked(overrides: Record<string, unknown> = {}) {
+    const touched: string[] = [];
+    const repository = new Proxy(makeRepository(overrides), {
+      get(target: any, prop: string) {
+        if (typeof prop === 'string' && /referral/i.test(prop)) touched.push(prop);
+        return target[prop];
+      },
+    });
+    return { repository, touched };
+  }
+
+  it('the response is byte-identical whenever the status is not asked for, or not allowed', async () => {
+    const baseline = (await progression(buildPrizesApp(makeRepository(), null, STAFF), '')).body;
+    for (const [program, caller, query] of [
+      [null, STAFF, '&includeReferral=1'],
+      [OPEN, STAFF, ''],
+      [OPEN, STAFF, '&includeReferral=true'],
+      [OPEN, FRIEND, '&includeReferral=1'],
+    ] as const) {
+      const { repository, touched } = tracked({ findReferralByFriend: vi.fn(async () => ({ rewardedAt: null })) });
+      const res = await progression(buildPrizesApp(repository, program, caller), query);
+      expect(res.statusCode).toBe(200);
+      expect(res.body).toBe(baseline);
+      expect(touched).toEqual([]);
+    }
+    expect(baseline).not.toContain('referral');
+  });
+
+  it.each([
+    ['no referral', null, OPEN, 'none'],
+    ['claimed, not yet rewarded, rewards open', { rewardedAt: null }, OPEN, 'pending'],
+    ['already rewarded', { rewardedAt: new Date() }, OPEN, 'rewarded'],
+    ['claims closed, rewards still open', { rewardedAt: null }, REWARDS_ONLY, 'pending'],
+    ['reward window over, never rewarded', { rewardedAt: null }, CLOSED, 'none'],
+    ['reward window over, rewarded', { rewardedAt: new Date() }, CLOSED, 'rewarded'],
+  ])('staff asking: %s → %s', async (_label, row, program, expected) => {
+    const repository = makeRepository({ findReferralByFriend: vi.fn(async () => row) });
+    const res = await progression(buildPrizesApp(repository, program, STAFF), '&includeReferral=1');
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ stampsLastPrize: 0, stampsNextPrize: 15, nextPrizeName: 'Prize', referralStatus: expected });
+    expect(repository.findReferralByFriend).toHaveBeenCalledWith('friend-1');
+  });
+
+  it('a failing lookup leaves the progression as it always was', async () => {
+    const baseline = (await progression(buildPrizesApp(makeRepository(), null, STAFF), '')).body;
+    const repository = makeRepository({ findReferralByFriend: vi.fn().mockRejectedValue(new Error('relation "Referral" does not exist')) });
+    const res = await progression(buildPrizesApp(repository, OPEN, STAFF), '&includeReferral=1');
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toBe(baseline);
+  });
+
+  it('a customer asking about someone else is still refused', async () => {
+    const res = await buildPrizesApp(makeRepository(), OPEN, { selfUserId: 'other-1' }).inject({
+      method: 'GET',
+      url: '/api/v1/prizes/progression?userId=friend-1&includeReferral=1',
+    });
+    expect(res.statusCode).toBe(403);
   });
 });

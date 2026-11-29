@@ -1,11 +1,13 @@
 // @ts-nocheck
 import { Card, CardHeader, CardTitle, CardContent } from '../../../components/ui/card';
-import { User, Plus, Minus } from 'lucide-react';
+import { User, Plus, Minus, UserPlus } from 'lucide-react';
 import { Button } from '../../../components/ui/button';
 import React from 'react';
 
 interface Props {
   user: any;
+  /** Signed up through an invite link (referral builds only). */
+  referralStatus?: 'pending' | 'rewarded' | null;
   stampCounter: number;
   onInc: () => void;
   onDec: () => void;
@@ -13,7 +15,7 @@ interface Props {
   applying: boolean;
   onReset: () => void;
 }
-export function UserResult({ user, stampCounter, onInc, onDec, onApply, applying, onReset }: Props) {
+export function UserResult({ user, referralStatus, stampCounter, onInc, onDec, onApply, applying, onReset }: Props) {
   const validStamps = Math.max(0, typeof user?.validStamps === 'number' ? user.validStamps : user?.stamps ?? 0);
   const cycleSize = Math.max(1, user?.stampsCycleSize ?? user?.totalNeededStamps ?? 15);
   const stampsLastPrize = Math.max(0, user?.stampsLastPrize ?? 0);
@@ -30,6 +32,12 @@ export function UserResult({ user, stampCounter, onInc, onDec, onApply, applying
             <div className="w-16 h-16 bg-brand-blue rounded-full flex items-center justify-center text-white font-bold text-xl">{user.name.split(' ').map((n: string) => n[0]).join('').toUpperCase()}</div>
             <div><h3 className="text-xl font-bold text-gray-900">{user.name}</h3><p className="text-gray-600">{user.email || user.phone || 'Cliente'}</p></div>
           </div>
+          {referralStatus === 'pending' && (
+            <div className="mb-4 inline-flex items-center px-3 py-1 rounded-full text-sm font-semibold bg-yellow-100 text-yellow-800"><UserPlus className="w-4 h-4 mr-1" />Invitato da un amico · timbro di benvenuto da dare</div>
+          )}
+          {referralStatus === 'rewarded' && (
+            <div className="mb-4 inline-flex items-center px-3 py-1 rounded-full text-sm bg-gray-100 text-gray-600"><UserPlus className="w-4 h-4 mr-1" />Invitato da un amico · già timbrato</div>
+          )}
           <div className="bg-brand-cream p-4 rounded-xl">
             <div className="flex justify-between items-center"><span className="text-gray-700 font-medium">Timbri attuali:</span><span className="text-2xl font-bold text-brand-blue">{validStamps}</span></div>
             <div className="mt-2">

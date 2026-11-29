@@ -36,6 +36,7 @@ describe.skipIf(!url)('referral program against Postgres', async () => {
   const { prisma, RepositoryPrisma } = await import('../../db/dist/src/index.js');
   const { registerStampsRoutes } = await import('../src/routes/stamps.routes.js');
   const { registerReferralRoutes } = await import('../src/routes/referrals.routes.js');
+  const { registerPrizesRoutes } = await import('../src/routes/prizes.routes.js');
   const { loadReferralProgram, parseReferralProgram } = await import('../src/referrals/program.js');
 
   const PROGRAM_JSON = JSON.stringify({
@@ -57,6 +58,7 @@ describe.skipIf(!url)('referral program against Postgres', async () => {
     });
     registerStampsRoutes(app, { referralProgram });
     registerReferralRoutes(app, referralProgram);
+    registerPrizesRoutes(app, { referralProgram });
     return app;
   }
 
@@ -208,6 +210,31 @@ describe.skipIf(!url)('referral program against Postgres', async () => {
     expect(await stampsOf('inviter-1')).toBe(5);
     expect((await referralOf('friend-3'))?.rewardedAt).toBeNull();
     expect(await prisma.referral.count()).toBe(3);
+  });
+
+  it('scan screen status: none, pending, then rewarded after the first stamp', async () => {
+    const statusOf = async (userId: string) =>
+      (await app.inject({
+        method: 'GET',
+        url: `/api/v1/prizes/progression?userId=${userId}&businessId=${LOC_A}&includeReferral=1`,
+        headers: { 'x-user': 'staff-1' },
+      })).json().referralStatus;
+
+    expect(await statusOf('friend-1')).toBe('none');
+    await claim('friend-1', await codeOf('inviter-1'));
+    expect(await statusOf('friend-1')).toBe('pending');
+    await stamp('friend-1');
+    await vi.waitFor(() => expect(statusOf('friend-1')).resolves.toBe('rewarded'));
+    expect(await statusOf('inviter-1')).toBe('none');
+
+    // A customer asking about themselves gets their progression, never the status.
+    const own = await app.inject({
+      method: 'GET',
+      url: `/api/v1/prizes/progression?userId=friend-1&includeReferral=1`,
+      headers: { 'x-user': 'friend-1' },
+    });
+    expect(own.statusCode).toBe(200);
+    expect(own.json().referralStatus).toBeUndefined();
   });
 
   // Last: drops the referral tables, recreates them at the end.

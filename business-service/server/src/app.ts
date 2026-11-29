@@ -102,7 +102,7 @@ export async function buildApp() {
   const referralProgram = await loadReferralProgram(app);
 
   registerBusinessRoutes(app);
-  registerPrizesRoutes(app);
+  registerPrizesRoutes(app, { referralProgram });
   registerStampsRoutes(app, { referralProgram });
   registerCouponsRoutes(app);
   registerUsersRoutes(app);

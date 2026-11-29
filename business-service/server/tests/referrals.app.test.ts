@@ -23,6 +23,7 @@ function makeRepository() {
     referralTablesExist,
     findReferralCodeByUser: vi.fn(async () => ({ userId: 'customer-1', code: 'ABCDEFGH' })),
     markReferralRewarded: vi.fn(async () => null),
+    findReferralByFriend: vi.fn(async () => ({ rewardedAt: null })),
   };
   // Records every referral method the app reaches for, at boot included.
   return new Proxy(base, {
@@ -98,6 +99,12 @@ const stamp = () =>
     payload: { userId: 'customer-1', businessId: BUSINESS_ID, stamps: 1 },
   });
 const settle = () => new Promise((r) => setTimeout(r, 30));
+const staffProgression = () =>
+  app.inject({
+    method: 'GET',
+    url: `/api/v1/prizes/progression?userId=customer-1&businessId=${BUSINESS_ID}&includeReferral=1`,
+    headers: { 'x-test-role': 'staff' },
+  });
 
 // Not registered at all. Through the gate that reads as any unknown URL: 404 for
 // staff, 403 for a customer (the 404 route does not allow user access).
@@ -129,6 +136,10 @@ describe('buildApp without REFERRAL_PROGRAM (every brand by default)', () => {
     const res = await stamp();
     expect(res.statusCode).toBe(200);
     await vi.waitFor(() => expect(updateMembershipCounters).toHaveBeenCalledTimes(1));
+
+    const progression = await staffProgression();
+    expect(progression.statusCode).toBe(200);
+    expect(progression.json()).toEqual({ stampsLastPrize: 0, stampsNextPrize: 10, nextPrizeName: 'Prize' });
     await settle();
     expect(touched).toEqual([]);
   });
@@ -185,6 +196,9 @@ describe('buildApp with REFERRAL_PROGRAM', () => {
     expect(res.json()).toEqual({ error: 'REFERRAL_PROGRAM_CLOSED' });
     expect((await stamp()).statusCode).toBe(200);
     await vi.waitFor(() => expect(touched).toContain('markReferralRewarded'));
+
+    // The scan screen still learns the customer is an unpaid invitee.
+    expect((await staffProgression()).json()).toMatchObject({ referralStatus: 'pending' });
   });
 
   it('rewardUntil before endsAt: the whole config is invalid, program off', async () => {
