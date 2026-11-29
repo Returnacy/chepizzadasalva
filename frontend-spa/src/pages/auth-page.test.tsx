@@ -126,3 +126,23 @@ describe('AuthPage — pending handoff', () => {
     expect(container.textContent).not.toContain(LINE);
   });
 });
+
+describe('AuthPage — arriving from an invite link', () => {
+  const activeTab = (container: HTMLElement) =>
+    container.querySelector('[role="tab"][data-state="active"]')?.textContent;
+
+  afterEach(() => sessionStorage.clear());
+
+  it('opens on the sign-up tab when invites are on and one is pending', async () => {
+    env.VITE_REFERRAL_ENABLED = 'true';
+    sessionStorage.setItem('pendingInvite', JSON.stringify({ code: 'ABCDEFGH', at: Date.now() }));
+    const { container } = await renderAuthPage();
+    expect(activeTab(container)).toBe('Registrati');
+  });
+
+  it('stays on the login tab otherwise, including a pending invite with invites off', async () => {
+    sessionStorage.setItem('pendingInvite', JSON.stringify({ code: 'ABCDEFGH', at: Date.now() }));
+    const { container } = await renderAuthPage();
+    expect(activeTab(container)).toBe('Accedi');
+  });
+});

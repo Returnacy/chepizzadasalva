@@ -2,7 +2,8 @@ import { z } from 'zod';
 import crypto from 'node:crypto';
 import { TokenService } from '../services/tokenService.js';
 import { UserServiceClient } from '../services/userServiceClient.js';
-export function registerStampsRoutes(app) {
+import { isReferralRewardOpen } from '../referrals/program.js';
+export function registerStampsRoutes(app, { referralProgram = null } = {}) {
     // One client per app instance, built on first use: TokenService caches the
     // service token, so reusing it saves a token mint per scan. Lazy because
     // fromEnv() throws on missing config, and that must stay a logged sync
@@ -39,25 +40,10 @@ export function registerStampsRoutes(app) {
         const count = await app.repository.countValidStamps(userId, businessId);
         return { count };
     });
-    // New: batch stamps apply with coupon evaluation and user-service sync
-    app.post('/api/v1/stamps/apply', async (request, reply) => {
-        const schema = z.object({
-            userId: z.string().min(1),
-            businessId: z.string().min(1),
-            stamps: z.number().int().min(1).max(200),
-        });
-        const input = schema.parse(request.body ?? {});
-        // Basic guard against accidental invalid identifiers propagated from UI
-        const badIds = new Set(['NaN', 'undefined', 'null']);
-        if (badIds.has(input.userId.trim())) {
-            return reply.code(400).send({ message: 'Invalid userId' });
-        }
-        // Guard: the location being stamped at must belong to this brand. This both
-        // catches a stale/forged businessId from the staff app and ensures the stamp
-        // is attributed to a real location (the per-location data integrity contract).
-        if (!(await app.repository.isBusinessInBrand(input.businessId))) {
-            return reply.code(400).send({ message: 'Unknown location for this brand' });
-        }
+    // Steps 1-2 of /apply: add the stamps, then turn them into a coupon if the
+    // next prize is reached. Also how a referral reward is added to the inviter,
+    // so those stamps follow exactly the same prize progression.
+    const applyStamps = async (input) => {
         // 1) Add N stamps in business DB (single insert)
         await app.repository.addStamps(input.userId, input.businessId, input.stamps);
         // 2) Compute valid stamps and evaluate next non-promotional prize entitlement
@@ -100,22 +86,14 @@ export function registerStampsRoutes(app) {
                 app.repository.getNextNonPromotionalPrize(input.userId),
             ])
             : [lastPrize, nextPrize];
-        reply.code(200).send({
-            message: 'Stamps applied',
-            data: {
-                validStamps: remainingValidStamps,
-                createdCoupon: createdCoupon ? { id: createdCoupon.id, code: createdCoupon.code } : null,
-                nextPrize: {
-                    name: nextPrizeAfter?.name,
-                    stampsLastPrize: lastPrizeAfter ? Number(lastPrizeAfter.pointsRequired) : 0,
-                    stampsNextPrize: nextPrizeAfter ? Number(nextPrizeAfter.pointsRequired) : 0,
-                },
-            },
-        });
-        // 3) Sync counters to user-service via internal service-auth endpoint,
-        // after the response is out. This is best-effort: the chepizza DB is the
-        // source of truth, so a slow or failing sync must NOT hold up or fail the
-        // staff's request — the coupon and stamps are already persisted here.
+        return { remainingValidStamps, createdCoupon, lastPrizeAfter, nextPrizeAfter };
+    };
+    // 3) Sync counters to user-service via internal service-auth endpoint,
+    // after the response is out. This is best-effort: the chepizza DB is the
+    // source of truth, so a slow or failing sync must NOT hold up or fail the
+    // staff's request — the coupon and stamps are already persisted here.
+    const syncCounters = (input, result) => {
+        const { remainingValidStamps, createdCoupon } = result;
         void (async () => {
             try {
                 await getUserClient().updateMembershipCounters({
@@ -136,6 +114,78 @@ export function registerStampsRoutes(app) {
                 app.log.error({ err, userId: input.userId, businessId: input.businessId, couponCreated: !!createdCoupon }, '[business-service] membership counter sync to user-service failed; coupon and stamp redemption already persisted in chepizza DB');
             }
         })();
+    };
+    // 4) Referral reward, after the response like the sync: if the stamped
+    // customer registered through someone's invite and that referral is not yet
+    // rewarded, the inviter gets their stamps. Never awaited by the staff's
+    // request and never thrown out of here — a referral problem cannot fail or
+    // slow a stamp. Without a program nothing below touches the repository.
+    const rewardInviter = (friend) => {
+        if (!referralProgram)
+            return;
+        const program = referralProgram;
+        void (async () => {
+            if (!isReferralRewardOpen(program))
+                return;
+            let reward = null;
+            try {
+                reward = await app.repository.markReferralRewarded({
+                    friendUserId: friend.userId,
+                    businessId: friend.businessId,
+                    firstReward: program.firstReward,
+                    nextReward: program.nextReward,
+                });
+                if (!reward)
+                    return;
+                const inviter = { userId: reward.inviterUserId, businessId: friend.businessId, stamps: reward.stamps };
+                syncCounters(inviter, await applyStamps(inviter));
+                app.log.info({ referralId: reward.referralId, inviterUserId: reward.inviterUserId, friendUserId: friend.userId, stamps: reward.stamps }, '[referral] inviter rewarded');
+            }
+            catch (err) {
+                // Once marked, a referral is never rewarded again (that is what stops a
+                // double tap from paying twice), so a failure after the mark is logged
+                // with what is needed to add the stamps by hand.
+                app.log.error({ err, friendUserId: friend.userId, businessId: friend.businessId, referralId: reward?.referralId, inviterUserId: reward?.inviterUserId, stamps: reward?.stamps }, reward
+                    ? '[referral] referral marked rewarded but adding the inviter stamps failed; add them by hand'
+                    : '[referral] reward check failed; the stamp itself is saved');
+            }
+        })();
+    };
+    // New: batch stamps apply with coupon evaluation and user-service sync
+    app.post('/api/v1/stamps/apply', async (request, reply) => {
+        const schema = z.object({
+            userId: z.string().min(1),
+            businessId: z.string().min(1),
+            stamps: z.number().int().min(1).max(200),
+        });
+        const input = schema.parse(request.body ?? {});
+        // Basic guard against accidental invalid identifiers propagated from UI
+        const badIds = new Set(['NaN', 'undefined', 'null']);
+        if (badIds.has(input.userId.trim())) {
+            return reply.code(400).send({ message: 'Invalid userId' });
+        }
+        // Guard: the location being stamped at must belong to this brand. This both
+        // catches a stale/forged businessId from the staff app and ensures the stamp
+        // is attributed to a real location (the per-location data integrity contract).
+        if (!(await app.repository.isBusinessInBrand(input.businessId))) {
+            return reply.code(400).send({ message: 'Unknown location for this brand' });
+        }
+        const result = await applyStamps(input);
+        const { remainingValidStamps, createdCoupon, lastPrizeAfter, nextPrizeAfter } = result;
+        reply.code(200).send({
+            message: 'Stamps applied',
+            data: {
+                validStamps: remainingValidStamps,
+                createdCoupon: createdCoupon ? { id: createdCoupon.id, code: createdCoupon.code } : null,
+                nextPrize: {
+                    name: nextPrizeAfter?.name,
+                    stampsLastPrize: lastPrizeAfter ? Number(lastPrizeAfter.pointsRequired) : 0,
+                    stampsNextPrize: nextPrizeAfter ? Number(nextPrizeAfter.pointsRequired) : 0,
+                },
+            },
+        });
+        syncCounters(input, result);
+        rewardInviter(input);
         return reply;
     });
 }

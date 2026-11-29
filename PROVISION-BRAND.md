@@ -1102,3 +1102,140 @@ Da dire al cliente prima che li scopra lui, non da nascondere.
   dominio è cablato (§6.3).
 - **`MESSAGING_DRY_RUN` non è impostata** su `Server_MessServ` (§7): oggi non
   parte niente solo perché mancano anche le chiavi provider.
+
+---
+
+## 16. Link di invito (opzionale, spento di default)
+
+Ogni cliente ha un link personale `<host della SPA>/auth?invite=<CODICE>`. Un
+amico che si **registra** da quel link resta collegato a chi l'ha invitato; al
+**primo timbro dell'amico in cassa** (flusso normale dello staff) l'invitante
+riceve in automatico `firstReward` timbri per il primo amico premiato e
+`nextReward` per ciascuno dei successivi, senza tetto. All'amico il codice non
+dà niente: il suo timbro lo mette lo staff come sempre. I timbri dell'invitante
+passano dallo stesso percorso di `/stamps/apply`, quindi premi, coupon e
+contatori seguono le regole di sempre.
+
+**Senza le variabili qui sotto non cambia niente, per nessun brand**: nessuna
+rotta `/api/v1/referrals/*`, il flusso timbri non legge le tabelle referral, la
+SPA non cattura `?invite=`, non mostra card e non fa richieste in più.
+
+| Dove | Variabile | Valore |
+|---|---|---|
+| business-service del brand | `REFERRAL_PROGRAM` | `{"firstReward":4,"nextReward":1,"startsAt":"2026-12-01T00:00:00+01:00","endsAt":"2026-12-02T00:00:00+01:00","rewardUntil":"2027-01-07T00:00:00+01:00"}` (JSON su una riga; numeri e date sono un esempio) |
+| Cloudflare Pages del brand | `VITE_REFERRAL_ENABLED` | `true` |
+| Cloudflare Pages del brand | `VITE_REFERRAL_LINK_LABEL` | titolo della card — testo del cliente, mai inventato |
+| Cloudflare Pages del brand | `VITE_REFERRAL_LINK_DESCRIPTION` | opzionale, riga sotto il titolo |
+
+- **Due date diverse, due cose diverse:**
+  - **finestra inviti** `[startsAt, endsAt)`: la card mostra il link, si creano
+    codici e si accettano le registrazioni da link. Può essere breve (es. un
+    giorno). Dopo `endsAt` le due rotte rispondono `409
+    REFERRAL_PROGRAM_CLOSED`, la card sparisce da sola e chi si registra da un
+    link vecchio diventa un cliente normale, non collegato a nessuno;
+  - **scadenza premi** `rewardUntil` (facoltativa, default = `endsAt`): fino a
+    questa data il **primo timbro** di un amico che si è registrato in tempo
+    premia ancora l'invitante, con la stessa regola `firstReward` /
+    `nextReward`. Dopo, il timbro dell'amico si registra normalmente e
+    l'invitante non riceve niente (la riga `Referral` resta con `rewardedAt`
+    NULL).
+
+  Esempio: inviti aperti per un giorno, premi pagati per chi passa in cassa
+  entro un mese. Senza `rewardUntil` le due finestre coincidono.
+- `REFERRAL_PROGRAM` è **fail-closed**: JSON non valido, premi non interi o
+  fuori da 1–200, date non valide, `startsAt` non prima di `endsAt`, oppure
+  `rewardUntil` presente ma non una data o **precedente a `endsAt`** → tutto il
+  programma spento, con un warning `[referral]` a log. Fuori da entrambe le
+  finestre il codice resta in piedi, dormiente. Scrivere le date con l'offset
+  (`+01:00`).
+- `check-brand.mjs` fa fallire il build se `VITE_REFERRAL_ENABLED` non è
+  `true`/`false`, se è `true` senza `LABEL` (l'import in blocco scarta i valori
+  con spazi, §6.2), o se c'è `LABEL`/`DESCRIPTION` senza `ENABLED`.
+- Regole lato server: solo i clienti (ruolo `USER`) hanno un codice o possono
+  usarne uno — staff, manager e admin ricevono 403. L'invito è rifiutato per
+  auto-invito, per un secondo invito sullo stesso amico, per chi ha già almeno un
+  timbro nel brand e per un codice sconosciuto. La SPA lo manda una volta sola,
+  e solo dopo una **registrazione** fatta nella stessa scheda entro 24 ore
+  dall'apertura del link (un login di un account esistente non lo manda mai).
+
+- **Schermata scanner dello staff**: con `VITE_REFERRAL_ENABLED=true`, un
+  cliente arrivato da un link mostra sotto il nome *Invitato · timbro da dare*
+  (invito valido, premio ancora pagabile) oppure *Invitato · già timbrato*. Il
+  timbro di benvenuto lo aggiunge lo staff con il bottone di sempre. L'informazione arriva con la stessa chiamata
+  `GET /api/v1/prizes/progression` che lo scanner fa già (parametro
+  `includeReferral=1`, rispettato solo per lo staff e solo con il programma
+  caricato): nessuna richiesta in più, e senza il parametro o senza
+  `REFERRAL_PROGRAM` la risposta è identica a prima. Non dice chi ha invitato.
+
+### Accendere — in quest'ordine
+
+1. **SQL a mano** sul DB del business-service del brand (protocollo
+   `migrate`): `business-service/db/prisma/manual/20261129_referral_program.sql`.
+   Crea solo due tabelle nuove, non tocca quelle esistenti. Verifica:
+   `SELECT to_regclass('"ReferralCode"'), to_regclass('"Referral"');` → entrambi
+   non NULL.
+2. **Codice in produzione** (push su `main` = tutti i brand): senza
+   `REFERRAL_PROGRAM` è inerte, quindi può andare prima o insieme agli altri.
+3. **`REFERRAL_PROGRAM`** sul servizio Railway del brand → redeploy. A log deve
+   comparire `[referral] referral program loaded`. Se compare invece
+   `referral tables are missing`, il passo 1 non è stato fatto su **quel** DB: il
+   programma resta spento e i timbri funzionano normalmente.
+4. **`VITE_REFERRAL_*`** sul progetto Pages (Production; Preview o preview
+   spente, §6.2) → nuovo build. Dopo il server: una card accesa prima del server
+   semplicemente non compare, ma gli inviti di chi si registra in quella finestra
+   vanno persi.
+
+### Spegnere
+
+- **Fine naturale**: passato `endsAt` niente più inviti, passato `rewardUntil`
+  niente più premi; non serve toccare niente. `REFERRAL_PROGRAM` va lasciata
+  impostata almeno fino a `rewardUntil`: toglierla prima significa non pagare
+  gli amici registrati in tempo che non sono ancora passati in cassa.
+- **Subito**: ordine inverso — `VITE_REFERRAL_ENABLED` tolta (o `false`) e nuovo
+  build Pages, poi `REFERRAL_PROGRAM` tolta e redeploy (questo ferma anche i
+  premi ancora in attesa). Le tabelle e i dati restano.
+
+### Riaprire gli inviti più avanti
+
+Si cambiano **solo le date** di `REFERRAL_PROGRAM` e si fa redeploy del
+servizio (la configurazione si legge all'avvio). Nessun SQL, nessun build della
+SPA se `VITE_REFERRAL_*` sono rimaste impostate. Ogni cliente ritrova lo stesso
+codice di prima, quindi i link già condivisi tornano a funzionare. Due
+attenzioni:
+
+- `rewardUntil` deve restare **non prima** del nuovo `endsAt`, altrimenti il
+  programma si spegne del tutto;
+- `startsAt` vale anche per i premi: spostarlo nel futuro sospende fino a quella
+  data anche i premi degli amici registrati nella finestra precedente. Per non
+  perderli, aprire la nuova finestra con `startsAt` = adesso (o prima) e
+  allungare `rewardUntil`.
+
+Il conteggio "primo amico = `firstReward`" è per invitante e su tutta la vita
+del programma: chi è già stato premiato una volta in una finestra precedente
+riceve `nextReward` anche per il primo amico della finestra nuova.
+
+### Rollback
+
+- Codice: un revert dei commit è sicuro anche con le tabelle presenti (il codice
+  vecchio non le legge).
+- Tabelle: il `DROP` è in commento nel file SQL. Solo dopo aver tolto
+  `REFERRAL_PROGRAM` e ridistribuito — cancella codici e inviti.
+
+### Controllare i premi
+
+I timbri dati all'invitante sono righe `Stamp` normali (nessuna colonna nuova
+sulle tabelle esistenti): chi, quanti e dove sta sulla riga `Referral`
+(`inviterUserId`, `friendUserId`, `rewardedAt`, `rewardStamps`,
+`rewardBusinessId`).
+
+```sql
+SELECT "inviterUserId", count(*) AS amici, sum("rewardStamps") AS timbri
+FROM "Referral" WHERE "rewardedAt" IS NOT NULL
+GROUP BY 1 ORDER BY 3 DESC;
+```
+
+Un invito si premia una volta sola: viene segnato prima di aggiungere i timbri.
+Se l'aggiunta fallisce (caso raro, DB giù in quell'istante) a log c'è
+`[referral] referral marked rewarded but adding the inviter stamps failed; add
+them by hand` con `inviterUserId`, `stamps` e `referralId`: i timbri vanno
+aggiunti a mano dallo scanner.

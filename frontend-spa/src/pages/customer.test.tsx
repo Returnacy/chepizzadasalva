@@ -126,3 +126,58 @@ describe('CustomerPage — optional handoff card', () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe('CustomerPage — optional invite links', () => {
+  function stubFetch(routes: Record<string, { status: number; body: unknown }>) {
+    const fetchMock = vi.fn(async (url: string) => {
+      const path = Object.keys(routes).find((p) => String(url).endsWith(p));
+      if (!path) throw new Error(`unexpected fetch ${url}`);
+      const { status, body } = routes[path];
+      return {
+        ok: status >= 200 && status < 300,
+        status,
+        statusText: String(status),
+        headers: new Headers({ 'Content-Type': 'application/json' }),
+        json: async () => body,
+      };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  }
+
+  beforeEach(() => {
+    api.getClientProfile.mockResolvedValue(ME);
+    sessionStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    sessionStorage.clear();
+  });
+
+  it('without VITE_REFERRAL_ENABLED: no card and no request, even with a registered invite pending', async () => {
+    sessionStorage.setItem('pendingInvite', JSON.stringify({ code: 'ABCDEFGH', at: Date.now(), registered: true }));
+    const fetchMock = stubFetch({});
+    const page = await renderPage();
+    await waitFor(() => expect(page.getByText('7 / 15 Timbri')).toBeTruthy());
+    await new Promise((r) => setTimeout(r, 20));
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(page.queryByTestId('referral-link')).toBeNull();
+  });
+
+  it('enabled: shows the link and sends the pending claim once', async () => {
+    env.VITE_REFERRAL_ENABLED = 'true';
+    env.VITE_REFERRAL_LINK_LABEL = 'Invita';
+    sessionStorage.setItem('pendingInvite', JSON.stringify({ code: 'FRIENDS2', at: Date.now(), registered: true }));
+    const fetchMock = stubFetch({
+      '/api/v1/referrals/code': { status: 200, body: { code: 'ABCDEFGH' } },
+      '/api/v1/referrals/claim': { status: 200, body: { claimed: true } },
+    });
+    const page = await renderPage();
+    const link = await page.findByTestId('referral-link');
+    expect(link.textContent).toBe(`${window.location.origin}/auth?invite=ABCDEFGH`);
+    const claims = fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/api/v1/referrals/claim'));
+    expect(claims).toHaveLength(1);
+    expect(JSON.parse((claims[0] as any[])[1].body)).toEqual({ code: 'FRIENDS2' });
+  });
+});

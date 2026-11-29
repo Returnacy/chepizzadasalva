@@ -13,6 +13,8 @@ import { registerUsersRoutes } from './routes/users.routes.js';
 import { registerAnalyticsRoutes } from './routes/analytics.routes.js';
 import { registerWalletRoutes } from './routes/wallet.routes.js';
 import { registerHealthRoutes } from './routes/health.routes.js';
+import { registerReferralRoutes } from './routes/referrals.routes.js';
+import { loadReferralProgram } from './referrals/program.js';
 export async function buildApp() {
     const app = Fastify({ logger: true });
     await app.register(cors, { origin: true });
@@ -84,13 +86,17 @@ export async function buildApp() {
             return reply.status(decision.status).send(decision.message ? { error: decision.error, message: decision.message } : { error: decision.error });
         }
     });
+    // Null (and the referral code path inert) unless REFERRAL_PROGRAM is set and
+    // the referral tables exist: see ./referrals/program.ts.
+    const referralProgram = await loadReferralProgram(app);
     registerBusinessRoutes(app);
-    registerPrizesRoutes(app);
-    registerStampsRoutes(app);
+    registerPrizesRoutes(app, { referralProgram });
+    registerStampsRoutes(app, { referralProgram });
     registerCouponsRoutes(app);
     registerUsersRoutes(app);
     registerAnalyticsRoutes(app);
     registerWalletRoutes(app);
+    registerReferralRoutes(app, referralProgram);
     return app;
 }
 // Start if invoked directly (not during tests)

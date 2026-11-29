@@ -17,6 +17,7 @@ import { isCouponActive } from '../lib/coupons';
 import { useAuth } from '../hooks/use-auth';
 import { getRolesForContext } from '../lib/authz';
 import type { ScanPath } from '../lib/posthog';
+import { isReferralEnabled, type ScanReferralStatus } from '../features/referral/referral';
 
 const DEFAULT_CYCLE_SIZE = 15;
 
@@ -140,6 +141,8 @@ export default function ScanQRPage() {
   const [location, navigate] = useLocation();
   const [qrInput, setQrInput] = useState('');
   const [scannedUser, setScannedUser] = useState(null as any);
+  // Invite-link label on the scan result (referral builds only).
+  const [referralStatus, setReferralStatus] = useState(null as ScanReferralStatus | null);
   const [scannedCoupon, setScannedCoupon] = useState(null as CouponType | null);
   const [firstValidCouponCode, setFirstValidCouponCode] = useState(null as string | null);
   const [scanMode, setScanMode] = useState('camera' as 'camera' | 'manual');
@@ -219,6 +222,7 @@ export default function ScanQRPage() {
 
     setScannedCoupon(null);
     setScannedUser(baseUser);
+    setReferralStatus(null);
     setFirstValidCouponCode(null);
     setStampCounter(1);
 
@@ -244,8 +248,13 @@ export default function ScanQRPage() {
 
     (async () => {
       try {
-        const progression = await getPrizeProgression(userIdForProgress);
+        const withReferral = isReferralEnabled();
+        const progression = withReferral
+          ? await getPrizeProgression(userIdForProgress, { includeReferral: true })
+          : await getPrizeProgression(userIdForProgress);
         if (seq !== loadSeqRef.current) return;
+        const status = withReferral ? progression.referralStatus : undefined;
+        if (status === 'pending' || status === 'rewarded') setReferralStatus(status);
         // Only the thresholds come from here; counts stay whatever is on screen,
         // which may already include stamps applied meanwhile.
         setScannedUser((prev: any) => normalizeScannedUser(null, {
@@ -363,6 +372,8 @@ export default function ScanQRPage() {
       if (result.createdCoupon?.code) {
         setFirstValidCouponCode(String(result.createdCoupon.code));
       }
+      // The welcome stamp has just been given; no refetch needed.
+      setReferralStatus((prev) => (prev === 'pending' ? 'rewarded' : prev));
       setStampCounter(1);
       queryClient.invalidateQueries({ queryKey: ["/api/analytics/overview"] });
       toast({
@@ -667,7 +678,7 @@ export default function ScanQRPage() {
       ) : (
         scannedUser && (
           <div className="space-y-4">
-            <UserResult user={scannedUser} stampCounter={stampCounter} onInc={incrementStamps} onDec={decrementStamps} onApply={addStamps} applying={addStampsMutation.isPending} onReset={reset} />
+            <UserResult user={scannedUser} referralStatus={referralStatus} stampCounter={stampCounter} onInc={incrementStamps} onDec={decrementStamps} onApply={addStamps} applying={addStampsMutation.isPending} onReset={reset} />
             {firstValidCouponCode && (
               <div className="text-center">
                 <Button

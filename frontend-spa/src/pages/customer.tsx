@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
 import { Button } from "../components/ui/button";
@@ -18,6 +19,8 @@ import { getBusinessId, userHttp } from "../lib/servicesHttp";
 import { BRAND } from '../config/brand';
 import { getHandoffLink } from '../features/handoff/handoff';
 import { HandoffLinkCard } from '../features/handoff/HandoffLinkCard';
+import { claimPendingInvite, getReferralCopy } from '../features/referral/referral';
+import { ReferralCard } from '../features/referral/ReferralCard';
 
 export default function CustomerPage() {
   const { toast } = useToast();
@@ -25,6 +28,13 @@ export default function CustomerPage() {
   const queryClient = useQueryClient();
   const businessId = getBusinessId();
   const handoffLink = getHandoffLink();
+  const referralCopy = getReferralCopy();
+
+  // Just registered through an invite link: tell the business-service, once.
+  // A no-op without VITE_REFERRAL_ENABLED=true or a pending registered invite.
+  useEffect(() => {
+    if (user) void claimPendingInvite();
+  }, [user]);
 
   // Unified client profile query (backend now returns aggregated ClientType)
   const clientQuery = useQuery<ClientType | null>({
@@ -426,6 +436,8 @@ export default function CustomerPage() {
             )}
           </CardContent>
         </Card>
+
+        {referralCopy && <ReferralCard copy={referralCopy} />}
 
         {handoffLink && <HandoffLinkCard link={handoffLink} />}
       </div>

@@ -13,6 +13,7 @@ import { getCurrentUser, login, logout, registerUser } from "../lib/legacy-api-a
 import { ClientType } from "../types/client";
 import { analyticsRole, identifyUser } from "../lib/posthog";
 import { deferAuthRedirect, hasPendingHandoff } from "../features/handoff/handoff";
+import { markInviteRegistered } from "../features/referral/referral";
 
 // Helper: determine redirect path based on highest tenant-scoped role
 function getRoleBasedRedirectFor(user: any): string {
@@ -106,6 +107,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     onSuccess: (user: ClientType) => {
       console.log("Registration mutation success, updating cache with user:", user);
+      // Before the hard redirect: the customer page sends the invite claim, if
+      // any, after the reload (an in-flight request would be cancelled by it).
+      markInviteRegistered();
       
       // Clear all cached data and force a complete refresh
       queryClient.clear();
