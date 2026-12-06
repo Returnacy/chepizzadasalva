@@ -7,8 +7,8 @@ import { captureHandoffFromUrl } from "./features/handoff/handoff";
 import { captureInviteFromUrl } from "./features/referral/referral";
 import "./index.css";
 
-// index.html ships a neutral title so the same HTML serves every brand; the
-// real one comes from this build's env.
+// vite.config.ts already bakes this title into index.html; set again here so
+// the two stay one value at runtime.
 document.title = BRAND.documentTitle;
 
 // Same reason, for the brand colour. Before render, so nothing paints in the
