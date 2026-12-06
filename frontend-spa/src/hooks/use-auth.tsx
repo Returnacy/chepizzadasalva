@@ -108,7 +108,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     onSuccess: (user: ClientType) => {
       console.log("Registration mutation success, updating cache with user:", user);
       // Before the hard redirect: the customer page sends the invite claim, if
-      // any, after the reload (an in-flight request would be cancelled by it).
+      // any, and sends it again after the reload if the redirect cut it off.
       markInviteRegistered();
       
       // Clear all cached data and force a complete refresh
