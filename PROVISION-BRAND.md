@@ -628,6 +628,7 @@ VITE_BRAND_LEGAL_TAX_CODE=<C.F. del cliente>
 VITE_BRAND_LEGAL_VAT=<P. IVA del cliente>
 VITE_BRAND_CONTACT_EMAIL=<email contatto privacy/ToS>
 VITE_BRAND_LOGO_URL=<URL assoluto del logo>       # vuoto → logo Che Pizza nel bundle
+VITE_BRAND_FAVICON_URL=<URL assoluto o /path, immagine quadrata>  # opzionale: icona scheda + «Aggiungi a Home»; vuoto → icona Returnacy
 VITE_BRAND_PRIMARY=<#RRGGBB>                      # vuoto → blu Che Pizza
 VITE_BRAND_PRIMARY_DARK=<#RRGGBB>                 # opzionale: derivato da PRIMARY se assente
 VITE_BRAND_ID=<BRAND_ID>

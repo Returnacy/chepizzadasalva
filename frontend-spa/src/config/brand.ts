@@ -34,7 +34,7 @@ export const BRAND = {
   legalVat: str('VITE_BRAND_LEGAL_VAT', '05639230282'),
   /** Optional absolute URL for the loyalty logo; empty → bundled default. */
   logoUrl: str('VITE_BRAND_LOGO_URL', ''),
-  /** Browser tab title. */
+  /** Browser tab title. Mirrored by brandHtml() in vite.config.ts: change both. */
   documentTitle: str('VITE_BRAND_DOCUMENT_TITLE', str('VITE_BRAND_NAME', 'Che Pizza') + ' — Fidelity'),
 } as const;
 
