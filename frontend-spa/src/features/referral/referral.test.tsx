@@ -150,6 +150,31 @@ describe('with VITE_REFERRAL_ENABLED=true', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the invite until the server answers: a claim cut off by the redirect after registration is sent again', async () => {
+    sessionStorage.setItem('pendingInvite', JSON.stringify({ code: 'ABCDEFGH', at: Date.now(), registered: true }));
+    let cutOff!: (e: Error) => void;
+    fetchMock.mockImplementationOnce(() => new Promise((_, reject) => { cutOff = reject; }));
+
+    // The customer page mounts (soft navigation) and claims; it re-renders meanwhile.
+    const first = claimPendingInvite();
+    void claimPendingInvite();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // The hard redirect lands now, mid-request: the next page load must still find the invite.
+    expect(JSON.parse(sessionStorage.getItem('pendingInvite')!).registered).toBe(true);
+    cutOff(new DOMException('The user aborted a request.', 'AbortError'));
+    await first;
+    expect(hasPendingInvite()).toBe(true);
+
+    // Next page load: a 5xx is not an answer either; the next 2xx drops it.
+    replies['/api/v1/referrals/claim'] = [{ status: 503 }, { status: 200, body: { claimed: true } }];
+    await claimPendingInvite();
+    expect(hasPendingInvite()).toBe(true);
+    await claimPendingInvite();
+    expect(hasPendingInvite()).toBe(false);
+    await claimPendingInvite();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
   it('forgets an invite older than a day', async () => {
     sessionStorage.setItem('pendingInvite', JSON.stringify({ code: 'ABCDEFGH', at: Date.now() - 25 * 60 * 60 * 1000, registered: true }));
     expect(hasPendingInvite()).toBe(false);

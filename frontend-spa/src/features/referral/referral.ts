@@ -12,7 +12,8 @@
  * The code is kept in sessionStorage from the first page load: the way to
  * "registered" passes through full-page redirects that drop the query string
  * (ProtectedRoute → /auth, the hard redirect after registration). The claim is
- * sent once, after a registration in this tab — a plain login never claims.
+ * sent after a registration in this tab, until the server answers — a plain
+ * login never claims.
  */
 import { buildEnv } from '../../lib/build-env';
 import { businessHttp } from '../../lib/servicesHttp';
@@ -109,19 +110,30 @@ export function markInviteRegistered(): void {
   if (pending) writePending({ ...pending, registered: true });
 }
 
+let claiming = false;
+
 /**
- * Sends the claim for an invite pending since a registration, at most once:
- * the pending invite is dropped before the request, and any failure (closed
- * program, code unknown, network) is silent.
+ * Sends the claim for an invite pending since a registration. The customer
+ * page first mounts BEFORE the hard redirect after registration, which cuts
+ * the request off; so the invite is dropped only once the server answered
+ * (2xx, or a refusal: closed program, code unknown, already claimed) and a
+ * request with no answer (network, the redirect) or a 5xx is sent again on the
+ * next mount. The server's 409 ALREADY_CLAIMED makes a repeat harmless.
+ * Failures are silent.
  */
 export async function claimPendingInvite(): Promise<void> {
-  if (!isReferralEnabled()) return;
+  if (!isReferralEnabled() || claiming) return;
   const pending = readPending();
   if (!pending?.registered) return;
-  writePending(null);
+  claiming = true;
   try {
     await businessHttp.post('/api/v1/referrals/claim', { code: pending.code });
-  } catch {}
+    writePending(null);
+  } catch (e: any) {
+    if (typeof e?.status === 'number' && e.status < 500) writePending(null);
+  } finally {
+    claiming = false;
+  }
 }
 
 /**
